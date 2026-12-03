@@ -105,11 +105,6 @@ def build_fixed_module(fixed, d, logs, *, milestone_a=False):
     source=d/'local.c'; counts=emit_local(emitted,header,fixed,source,milestone_a=milestone_a)
     del emitted,header
     print(f"Compiling {counts['leaves']} whole routines and {counts['spans']} additional straight-line code sequences...",flush=True)
-    if milestone_a:
-        positions = counts['guest_instructions_in_leaves'] + counts['guest_instructions_in_spans']
-        print(f"Milestone A static selection: {counts['promoted_whole']} additional whole routines; "
-              f"{counts['vfpu_whole']} contain {counts['vfpu_move_positions']} VFPU data moves. "
-              f"{positions:,} / {ENGINE_TEXT_WORDS:,} engine positions selected (not runtime coverage).",flush=True)
     flags=['-shared'] if WIN else ['-shared','-fPIC','-O0','-fvisibility=hidden'] if Path(cc).name!='tcc' else ['-shared','-fPIC']
     # TinyCC's -shared emits a normal PE DLL; it also honors __declspec(dllexport).
     units=[source] if WIN or Path(cc).name=='tcc' else split_for_cc(source)
@@ -142,6 +137,11 @@ def ensure_native(boot,cache,rebuild,*,milestone_a=False):
     with tempfile.TemporaryDirectory(prefix='build-',dir=cache) as t:
         d=Path(t); fixed,*_=prepare(boot)
         counts=build_fixed_module(fixed,d,cache,milestone_a=milestone_a)
+        if milestone_a:
+            positions = counts['guest_instructions_in_leaves'] + counts['guest_instructions_in_spans']
+            print(f"Milestone A static selection: {counts['promoted_whole']} additional whole routines; "
+                  f"{counts['vfpu_whole']} contain {counts['vfpu_move_positions']} VFPU data moves. "
+                  f"{positions:,} / {ENGINE_TEXT_WORDS:,} engine positions selected (not runtime coverage).",flush=True)
         m={'signature':sig,'profile':profile,'boot_sha256':BOOT_HASH,**counts,'binary_sha256':sha(d/PLUGIN),'target':ARCH}
         os.replace(d/PLUGIN,plugin);(d/'receipt.json').write_text(json.dumps(m,indent=2)+'\n');os.replace(d/'receipt.json',meta)
     return plugin
