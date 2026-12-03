@@ -7,9 +7,10 @@ import zipfile
 from package_launcher import python_payload
 
 
-def pack(out, stub, tcc):
+def pack(out, stub, tcc, emitter):
     with zipfile.ZipFile(out, 'x', compression=zipfile.ZIP_DEFLATED) as z:
         z.write(stub, 'Play Bulletproof.exe')
+        z.write(emitter, 'bin/windows-x64/allegrexrecomp.exe')
         python_payload(z.writestr, diagnostics=True)
         # Only the native x64 compiler and the inputs it needs to link DLLs.
         # No SDK, PDBs, example binaries or secondary 32-bit compiler.
@@ -21,7 +22,7 @@ def pack(out, stub, tcc):
 
 if __name__ == '__main__':
     ap = argparse.ArgumentParser(description=__doc__)
-    for name in ('output_zip', 'launcher_exe', 'tcc_install'):
+    for name in ('output_zip', 'launcher_exe', 'tcc_install', 'emitter'):
         ap.add_argument(name, type=Path)
     args = ap.parse_args()
-    pack(args.output_zip, args.launcher_exe, args.tcc_install)
+    pack(args.output_zip, args.launcher_exe, args.tcc_install, args.emitter)

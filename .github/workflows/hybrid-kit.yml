@@ -130,6 +130,16 @@ jobs:
         with:
           name: source-inputs
           path: ${{ runner.temp }}/inputs
+      - name: Build the patched Windows emitter with the runner's x64 GCC
+        shell: cmd
+        run: |
+          cd /d "%RUNNER_TEMP%"
+          tar xf inputs/toolkit.tar.gz || exit /b 1
+          gcc -dumpmachine | findstr x86_64-w64-mingw32 || exit /b 1
+          set CMAKE_POLICY_VERSION_MINIMUM=3.5
+          cmake -S toolkit -B emit -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXE_LINKER_FLAGS=-static || exit /b 1
+          cmake --build emit --target allegrexrecomp --parallel 4 || exit /b 1
+          strip emit/tools/allegrexrecomp/allegrexrecomp.exe
       - name: Build the native x64 C compiler and campaign launcher
         shell: cmd
         run: |
@@ -145,7 +155,7 @@ jobs:
           rc /nologo /fo "%RUNNER_TEMP%\launcher.res" launcher.rc || exit /b 1
           cl /nologo /O2 /MT windows.c "%RUNNER_TEMP%\launcher.res" user32.lib /Fe:"%RUNNER_TEMP%\Play Bulletproof.exe" /link /SUBSYSTEM:WINDOWS /ENTRY:wmainCRTStartup || exit /b 1
           cd /d "%GITHUB_WORKSPACE%"
-          python -B rebuild/hybrid-windows-tools.py "%RUNNER_TEMP%\windows-tools.zip" "%RUNNER_TEMP%\Play Bulletproof.exe" "%RUNNER_TEMP%\tcc"
+          python -B rebuild/hybrid-windows-tools.py "%RUNNER_TEMP%\windows-tools.zip" "%RUNNER_TEMP%\Play Bulletproof.exe" "%RUNNER_TEMP%\tcc" "%RUNNER_TEMP%\emit\tools\allegrexrecomp\allegrexrecomp.exe"
       - uses: actions/upload-artifact@v4
         with:
           name: windows-tools
@@ -162,10 +172,9 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: ${{ runner.temp }}/products
-      - name: Build the emitters and assemble the hybrid kit
+      - name: Build the Linux tools and assemble the hybrid kit
+        timeout-minutes: 8
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y gcc-mingw-w64-x86-64 ninja-build
           src="$RUNNER_TEMP/products"
           if ! bash rebuild/hybrid-stage.sh "$src/source-inputs" "$src/linux-host" "$src/windows-host" "$src/windows-tools/windows-tools.zip" dist > "$RUNNER_TEMP/stage.log" 2>&1; then
             tail -40 "$RUNNER_TEMP/stage.log" | sed 's/^/::error::/'

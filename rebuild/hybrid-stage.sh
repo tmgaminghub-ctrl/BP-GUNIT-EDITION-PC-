@@ -19,17 +19,12 @@ cp "$linux/linux-libraries.txt" "$stage/rebuild/"
 unzip -q "$tools" -d "$stage"
 chmod +x "$stage/Play on Linux.sh"
 
-# Both emitter executables come from the very toolkit source included in the ZIP.
+# The Windows tools job builds the other emitter from this same patched toolkit.
 export CMAKE_POLICY_VERSION_MINIMUM=3.5
 cmake -S "$stage/toolkit" -B emit -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build emit --parallel 4
-ctest --test-dir emit --output-on-failure
+ctest --test-dir emit --output-on-failure --timeout 45
 install -s emit/tools/allegrexrecomp/allegrexrecomp "$stage/bin/linux-x64/"
-cmake -S "$stage/toolkit" -B emit-win -G Ninja -DCMAKE_SYSTEM_NAME=Windows \
-    -DCMAKE_C_COMPILER=x86_64-w64-mingw32-gcc -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXE_LINKER_FLAGS=-static
-cmake --build emit-win --target allegrexrecomp --parallel 4
-install emit-win/tools/allegrexrecomp/allegrexrecomp.exe "$stage/bin/windows-x64/"
-x86_64-w64-mingw32-strip "$stage/bin/windows-x64/allegrexrecomp.exe"
 
 # Linux uses the bundled compiler for freestanding PIC objects + the system ld.
 # It doesn't need libtcc1 or the optional bounds-checking runtime to do this.
