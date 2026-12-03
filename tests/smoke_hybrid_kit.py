@@ -157,10 +157,10 @@ def smoke(archive):
         env = {k:v for k,v in os.environ.items() if not k.startswith(('PYTHON','TCL_','TK_','BP_AOT_'))}
         python = sys.executable
         if os.name == 'nt':
-            python = root/'vendor/python-win64/python.exe'; env['PATH'] = str(Path(env['SystemRoot'])/'System32')
-        def run(cmd): subprocess.run(cmd, check=True, env=env, cwd=root, timeout=240)
+            python = root/'vendor/python-win64/python.exe'; env['PATH'] = str(Path(os.environ['SystemRoot'])/'System32')
+        def run(cmd, **kw): subprocess.run(cmd, check=True, env=env, cwd=root, timeout=240, **kw)
         run([python,'-B','tools/verify_files.py'])
-        run([root/'Play Bulletproof.exe','--help'] if os.name == 'nt' else [root/'Play on Linux.sh','--help'])
+        run([root/'Play Bulletproof.exe','--help'] if os.name == 'nt' else [root/'Play on Linux.sh','--help'], stdout=subprocess.DEVNULL)
         run([python,'-B','tests/smoke_hybrid_kit.py','--exercise',tmp])
         print('Full hybrid kit verified on', sys.platform, flush=True)
 

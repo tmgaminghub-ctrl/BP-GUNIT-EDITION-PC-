@@ -206,20 +206,20 @@ jobs:
       - shell: bash
         run: cd dist && sha256sum -c SHA256SUMS.txt
       - if: runner.os == 'Linux'
-        name: Open the extracted kit on Linux and check both native ABIs
+        name: Install Linux desktop dependencies
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y python3-tk xvfb xauth binutils libc6-dev libsdl2-2.0-0 libsdl2-ttf-2.0-0 libgl1-mesa-dri libglew2.2 libzip-dev libminiupnpc-dev libsnappy-dev libzstd1 libfontconfig1
-          if ! xvfb-run -a /usr/bin/python3 -B tests/smoke_hybrid_kit.py dist/Bulletproof-Hybrid-PC-x64.zip > "$RUNNER_TEMP/check.log" 2>&1; then
-            tail -50 "$RUNNER_TEMP/check.log" | sed 's/^/::error::/'
+      - name: Verify the extracted kit and boot both native ABIs
+        shell: bash
+        run: |
+          cmd=(python)
+          if [[ "$RUNNER_OS" == Linux ]]; then cmd=(xvfb-run -a /usr/bin/python3); fi
+          if ! "${cmd[@]}" -B tests/smoke_hybrid_kit.py dist/Bulletproof-Hybrid-PC-x64.zip > check.log 2>&1; then
+            cat check.log
+            # Use one multiline annotation. GitHub truncates after ten per step,
+            # which otherwise hides the exception at the end of the log.
+            python -c 'from pathlib import Path; s=Path("check.log").read_bytes()[-8000:].decode("utf8","replace"); print("::error::"+s.replace("%","%25").replace("\r","%0D").replace("\n","%0A"))'
             exit 1
           fi
-          tail -26 "$RUNNER_TEMP/check.log"
-      - if: runner.os == 'Windows'
-        name: Open the extracted kit on Windows and check both native ABIs
-        shell: pwsh
-        run: |
-          python -B tests/smoke_hybrid_kit.py dist/Bulletproof-Hybrid-PC-x64.zip *> "$env:RUNNER_TEMP/check.log"
-          $rc = $LASTEXITCODE
-          if ($rc) { Get-Content "$env:RUNNER_TEMP/check.log" -Tail 50 | ForEach-Object { Write-Host "::error::$_" }; exit $rc }
-          Get-Content "$env:RUNNER_TEMP/check.log" -Tail 26
+          cat check.log
