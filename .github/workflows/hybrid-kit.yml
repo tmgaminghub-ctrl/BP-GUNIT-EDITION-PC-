@@ -1,0 +1,113 @@
+name: Full hybrid play kit
+on:
+  push:
+    branches: ['**']
+    paths: ['.github/workflows/hybrid-*.yml', 'rebuild/**', 'bridge/**', 'launcher/**', 'toolkit/**', 'play.py', 'tools/**', 'tests/**', '*.md', '*.txt', 'Play on Linux.sh', 'guide/**', 'docs/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  inputs:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify sources, apply exact patches and archive corresponding source
+        run: |
+          if ! bash rebuild/hybrid-inputs.sh "$RUNNER_TEMP/prepared" > "$RUNNER_TEMP/prep.log" 2>&1; then
+            tail -30 "$RUNNER_TEMP/prep.log" | sed 's/^/::error::/'
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/prep.log"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: source-inputs
+          path: ${{ runner.temp }}/prepared/source-dist/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+  linux-host:
+    needs: inputs
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: ${{ runner.temp }}/player
+          key: linux-host-ubuntu24-v1-${{ hashFiles('rebuild/linux.sh', 'rebuild/runtime.patch', 'rebuild/hybrid-inputs.sh', 'rebuild/media*') }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: source-inputs
+          path: ${{ runner.temp }}/inputs
+      - if: steps.cache.outputs.cache-hit != 'true'
+        name: Build patched SDL host and record its library requirements
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ninja-build libsdl2-dev libsdl2-ttf-dev libglew-dev libgl-dev libglu1-mesa-dev libvulkan-dev libzip-dev libsnappy-dev libzstd-dev libminiupnpc-dev libfreetype-dev libpng-dev libfontconfig-dev libasound2-dev zlib1g-dev libx11-dev libwayland-dev
+          cd "$RUNNER_TEMP"
+          tar -xJf inputs/runtime-source.tar.xz
+          tar -xzf inputs/runtime-assets.tar.gz -C runtime-source
+          if ! JOBS=4 CMAKE_POLICY_VERSION_MINIMUM=3.5 sh "$GITHUB_WORKSPACE/rebuild/linux.sh" runtime-source player-build > host.log 2>&1; then
+            grep -iE 'error|not found|failed' host.log | tail -30 | sed 's/^/::error::/'
+            tail -30 host.log; exit 1
+          fi
+          mkdir player
+          install -s player-build/PPSSPPSDL player/PPSSPPSDL
+          ldd player/PPSSPPSDL | tee player/linux-libraries.txt
+          ! grep -q 'not found' player/linux-libraries.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-host
+          path: ${{ runner.temp }}/player/
+          if-no-files-found: error
+          retention-days: 3
+
+  windows-host:
+    needs: inputs
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: ${{ runner.temp }}/player
+          key: windows-host-vs2022-v1-${{ hashFiles('rebuild/windows-host.cmd', 'rebuild/runtime.patch', 'rebuild/hybrid-inputs.sh', 'rebuild/media*') }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: source-inputs
+          path: ${{ runner.temp }}/inputs
+      - if: steps.cache.outputs.cache-hit != 'true'
+        name: Extract the patched source and restore the verified matching FFmpeg libraries
+        shell: pwsh
+        run: |
+          Set-Location $env:RUNNER_TEMP
+          tar xf inputs/runtime-source.tar.xz --exclude 'runtime-source/ffmpeg'
+          if ($LASTEXITCODE) { throw "source extraction: $LASTEXITCODE" }
+          tar xf inputs/runtime-source.tar.xz runtime-source/ffmpeg/configure runtime-source/ffmpeg/Windows/x86_64
+          if ($LASTEXITCODE) { throw "FFmpeg headers: $LASTEXITCODE" }
+          tar xf inputs/runtime-assets.tar.gz -C runtime-source
+          if ($LASTEXITCODE) { throw "assets: $LASTEXITCODE" }
+          python "$env:GITHUB_WORKSPACE/rebuild/media.py" runtime-source windows
+      - if: steps.cache.outputs.cache-hit != 'true'
+        name: Build patched Win64 host with the native Visual Studio solution
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VS=%%i"
+          call "%VS%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          call rebuild\windows-host.cmd "%RUNNER_TEMP%\runtime-source" > "%RUNNER_TEMP%\host.log" 2>&1
+          if errorlevel 1 (
+            powershell -NoProfile -Command "(Select-String 'error' $env:RUNNER_TEMP\host.log | Select-Object -Last 25).Line | ForEach-Object { Write-Host ('::error::' + $_) }; Get-Content $env:RUNNER_TEMP\host.log -Tail 30"
+            exit /b 1
+          )
+          mkdir "%RUNNER_TEMP%\player"
+          copy "%RUNNER_TEMP%\runtime-source\PPSSPPWindows64.exe" "%RUNNER_TEMP%\player\" || exit /b 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-host
+          path: ${{ runner.temp }}/player/PPSSPPWindows64.exe
+          if-no-files-found: error
+          retention-days: 3
