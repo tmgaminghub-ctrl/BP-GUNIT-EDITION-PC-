@@ -14,6 +14,10 @@ from pathlib import Path
 mod = runpy.run_path('launcher/campaign.py')
 win = tk.Tk()
 win.withdraw()
+if Path('Play Bulletproof.exe').is_file():
+    for key in ('tcl_library', 'tk_library'):
+        lib = Path(str(win.tk.getvar(key))).resolve()
+        assert lib.is_relative_to(Path('vendor/python-win64').resolve()), f'{key} outside the ZIP: {lib}'
 app = mod['App'](win)
 win.update_idletasks()
 assert app.photo is not None

@@ -44,7 +44,7 @@ def python_payload(z):
 
     for rel in ('LICENSE.txt', 'python.exe', 'pythonw.exe', 'python3.dll', 'python313.dll',
                 'vcruntime140.dll', 'DLLs/_tkinter.pyd', 'DLLs/tcl86t.dll', 'DLLs/tk86t.dll',
-                'DLLs/select.pyd', 'DLLs/unicodedata.pyd'):
+                'DLLs/zlib1.dll', 'DLLs/select.pyd', 'DLLs/unicodedata.pyd'):
         include(rel)
     # In some CPython patch releases these modules are built in, in others DLLs.
     for rel in ('vcruntime140_1.dll', 'DLLs/_uuid.pyd', 'DLLs/zlib.pyd', 'DLLs/_sha2.pyd'):
