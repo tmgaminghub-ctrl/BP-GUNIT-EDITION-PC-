@@ -8,6 +8,7 @@ import struct as S
 BOOT_HASH = '3db80280dbfcac7bba87160c00e7bcc94686a96e804d00cdd4ad6cbcd0ca5fc8'
 BOOT_SIZE = 1870572
 BASE = 0x08804000
+ENGINE_TEXT_WORDS = 199_087   # .text of the boot revision gated above, not the whole load segment
 
 def u16(b, at): return S.unpack_from('<H', b, at)[0]
 def u32(b, at): return S.unpack_from('<I', b, at)[0]

@@ -16,6 +16,8 @@ python3 -m compileall -q play.py launcher tools tests scripts
 python3 tests/test_disc.py          # synthetic CISO/ISO reader and PRX checks
 python3 tests/test_launcher.py      # runtime settings + generated-code partitioning
 python3 tests/test_campaign.py      # launcher config/display/saves/backups/snapshots
+python3 tests/test_milestone_a.py   # synthetic whole-function/VFPU codegen + native differential (cc)
+python3 tests/test_milestone_measure.py  # full-image gate, same-input selection delta, live audit acceptance
 python3 scripts/check_source_only.py
 python3 scripts/check_docs.py
 ```

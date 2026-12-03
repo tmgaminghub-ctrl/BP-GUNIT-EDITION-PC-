@@ -6,8 +6,9 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parent
 sys.path.insert(0,str(ROOT/'tools'));sys.path.insert(0,str(ROOT/'launcher'))
 from disc import read_title
-from prx import prepare, BOOT_HASH
+from prx import prepare, BOOT_HASH, ENGINE_TEXT_WORDS
 from leaves import emit_local
+from emitter import emit_engine
 import campaign_store as cs
 WIN=os.name=='nt'
 ARCH='windows-x64' if WIN else 'linux-x64'
@@ -85,10 +86,12 @@ def split_for_cc(path):
     if start!=b or not units:raise ValueError('Cannot partition generated code')
     tail=path.with_name('dispatch.c');tail.write_text(pre+'\n'.join(decl)+'\n'+s[b:]);return [*units,tail]
 
-def ensure_native(boot,cache,rebuild):
+def ensure_native(boot,cache,rebuild,*,milestone_a=False):
     tool=ROOT/'bin'/ARCH/('allegrexrecomp.exe' if WIN else 'allegrexrecomp'); plugin=cache/PLUGIN; meta=cache/'build.json'; cache.mkdir(parents=True,exist_ok=True)
     if not tool.is_file():raise ValueError('Recompiler missing. Extract the entire kit.')
-    sig=hashlib.sha256(('bridge-2.3/'+BOOT_HASH+'/'+ARCH+'/'+sha(tool)+'/'+sha(ROOT/'tools/leaves.py')+'/'+sha(ROOT/'bridge/bp_abi.h')).encode()).hexdigest()
+    profile = 'milestone-a' if milestone_a else 'scalar'
+    sig=hashlib.sha256('/'.join((profile,BOOT_HASH,ARCH,sha(tool),sha(ROOT/'tools/emitter.py'),sha(ROOT/'tools/leaves.py'),
+                                sha(ROOT/'bridge/bp_abi.h'),sha(ROOT/'toolkit/include/psprecomp/recomp_rt.h'))).encode()).hexdigest()
     if not rebuild and plugin.is_file() and meta.is_file():
         try:m=json.loads(meta.read_text());valid=m['signature']==sig and m['binary_sha256']==sha(plugin)
         except (KeyError,ValueError):valid=False
@@ -98,13 +101,17 @@ def ensure_native(boot,cache,rebuild):
     if not cc:raise ValueError('Install a C compiler (e.g. sudo apt install gcc) then retry.')
     if not WIN and not os.access(tool,os.X_OK):tool.chmod(tool.stat().st_mode|0o100)
     with tempfile.TemporaryDirectory(prefix='build-',dir=cache) as t:
-        d=Path(t); fixed,*_=prepare(boot);elf=d/'Engine.elf';elf.write_bytes(fixed)
-        env=dict(os.environ,PSPRECOMP_TEXT_ONLY='1'); print('Generating C with allegrexrecomp...',flush=True)
-        proc=subprocess.run([str(tool),'emit',str(elf),str(d),'bulletproof'],env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,check=False)
-        (cache/'emitter.txt').write_bytes(proc.stdout)
-        if proc.returncode:raise RuntimeError('Recompiler failed: '+str(cache/'emitter.txt'))
-        source=d/'local.c'; n,ins,sp,sw=emit_local((d/'bulletproof_funcs.c').read_text(),(d/'bulletproof_funcs.h').read_text(),fixed,source)
-        print(f'Compiling {n} whole routines and {sp} additional straight-line code sequences...',flush=True)
+        d=Path(t); fixed,*_=prepare(boot)
+        print('Generating C with allegrexrecomp...',flush=True)
+        emitted,header=emit_engine(tool,fixed,d,log=cache/'emitter.txt')
+        source=d/'local.c'; counts=emit_local(emitted,header,fixed,source,milestone_a=milestone_a)
+        del emitted,header
+        print(f"Compiling {counts['leaves']} whole routines and {counts['spans']} additional straight-line code sequences...",flush=True)
+        if milestone_a:
+            positions = counts['guest_instructions_in_leaves'] + counts['guest_instructions_in_spans']
+            print(f"Milestone A static selection: {counts['promoted_whole']} additional whole routines; "
+                  f"{counts['vfpu_whole']} contain {counts['vfpu_move_positions']} VFPU data moves. "
+                  f"{positions:,} / {ENGINE_TEXT_WORDS:,} engine positions selected (not runtime coverage).",flush=True)
         flags=['-shared'] if WIN else ['-shared','-fPIC','-O0','-fvisibility=hidden'] if Path(cc).name!='tcc' else ['-shared','-fPIC']
         # TinyCC's -shared emits a normal PE DLL; it also honors __declspec(dllexport).
         units=[source] if WIN or Path(cc).name=='tcc' else split_for_cc(source)
@@ -120,9 +127,51 @@ def ensure_native(boot,cache,rebuild):
                 proc=subprocess.run(cmd,stdout=log,stderr=subprocess.STDOUT)
                 if proc.returncode:break
         if proc.returncode or not (d/PLUGIN).exists():raise RuntimeError('Native compilation failed: '+str(cache/'compile.txt')+'\n'+(cache/'compile.txt').read_text(errors='replace')[-1200:])
-        m={'signature':sig,'boot_sha256':BOOT_HASH,'leaves':n,'spans':sp,'guest_instructions_in_leaves':ins,'guest_instructions_in_spans':sw,'binary_sha256':sha(d/PLUGIN),'target':ARCH}
+        m={'signature':sig,'profile':profile,'boot_sha256':BOOT_HASH,**counts,'binary_sha256':sha(d/PLUGIN),'target':ARCH}
         os.replace(d/PLUGIN,plugin);(d/'receipt.json').write_text(json.dumps(m,indent=2)+'\n');os.replace(d/'receipt.json',meta)
     return plugin
+
+def milestone_counters(rows):
+    """Acceptance evidence is one audited boot, optionally with state reattaches.
+    Never upgrade a sample, legacy log, or an unreached promotion to a pass."""
+    def fields(line):
+        return dict(item.split('=', 1) for item in line.split()[1:] if '=' in item)
+
+    attaches = [r for r in rows if r.startswith(('attach ', 'reattach '))]
+    if (not attaches or rows[0] != attaches[0] or not rows[0].startswith('attach ') or
+            sum(r.startswith('attach ') for r in attaches) != 1 or
+            sum(r.startswith('stop ') for r in rows) != 1 or not rows[-1].startswith('stop ')):
+        raise RuntimeError('Expected one completed milestone A audit (attach through stop).')
+    # Installed sets can change on state restore; their sums are upper bounds on
+    # distinct slots reached over the entire session, not distinct install counts.
+    exact_limit = promoted_limit = 0
+    for row in attaches:
+        info = fields(row)
+        if (info.get('disc'), info.get('revision'), info.get('profile'), info.get('audit_first')) != (
+                cs.DISC_ID, cs.VERSION, 'milestone-a', '1'):
+            raise RuntimeError('Not an audited milestone A session on the supported revision. Rebuild the v3 host.')
+        if any(not re.fullmatch(r'[0-9]+', info.get(k,'')) for k in ('promoted_whole','exact')) or int(info['promoted_whole']) > int(info['exact']):
+            raise RuntimeError('Invalid milestone A installation counters.')
+        exact_limit += int(info['exact'])
+        promoted_limit += int(info['promoted_whole'])
+    stop = fields(rows[-1])
+    keys = ('calls', 'distinct', 'audited', 'mismatches', 'invalid_accesses', 'promoted_calls',
+            'promoted_distinct', 'promoted_audited', 'vfpu_calls')
+    if any(not re.fullmatch(r'[0-9]+', stop.get(k, '')) for k in keys):
+        raise RuntimeError('Missing or invalid milestone A stop counters. Rebuild the v3 host.')
+    c = {k: int(stop[k]) for k in keys}
+    if c['mismatches'] or c['invalid_accesses'] or any(r.startswith(('quarantined ', 'ERROR:')) for r in rows):
+        raise RuntimeError('Milestone A audit reported a discrepancy.')
+    if not promoted_limit or not c['promoted_calls']:
+        raise RuntimeError('No evidence of a newly admitted routine being installed and reached; milestone A was not exercised.')
+    if not (0 < c['audited'] == c['distinct'] <= min(c['calls'], exact_limit) and
+            0 < c['promoted_audited'] == c['promoted_distinct'] <= min(c['distinct'], promoted_limit) and
+            c['promoted_distinct'] <= c['promoted_calls'] <= c['calls'] and
+            c['distinct'] - c['promoted_distinct'] <= c['calls'] - c['promoted_calls'] and
+            c['vfpu_calls'] <= c['promoted_calls']):
+        raise RuntimeError('Incomplete first-call evidence in milestone A counters.')
+    return c
+
 
 def verify_disc(image,data):
     print('Reading every sector of your disc image (read only; this may take a few minutes)...',flush=True)
@@ -137,7 +186,9 @@ def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('image',nargs='?',help='USA revision 1.02 .cso/.iso (default: the disc remembered by the launcher)')
     ap.add_argument('--state',help='resume a PPSSPP save-state snapshot (advanced; snapshots are not game saves)')
-    ap.add_argument('--compat',action='store_true',help='explicitly disable AOT for this run')
+    execution=ap.add_mutually_exclusive_group()
+    execution.add_argument('--compat',action='store_true',help='explicitly disable AOT for this run')
+    execution.add_argument('--milestone-a',action='store_true',help='try the experimental word-merge/VFPU leaves (separate cache; live runs always audit)')
     ap.add_argument('--native',action='store_true',help='force the native hybrid even if the launcher is set to compatibility')
     ap.add_argument('--audit',action='store_true',help='compare the first live call of each native routine/sequence to the interpreter')
     ap.add_argument('--verify-full',action='store_true',help='verify every sector of the disc image, then remember it')
@@ -162,23 +213,35 @@ def main():
     else:image=Path(pick()) if not (a.verify_full and not sys.stdin.isatty()) else None
     if not image:return 0
     image=image.expanduser().resolve()
-    if a.verify_full:verify_disc(image,data)
+    rec=verify_disc(image,data) if a.verify_full else cfg.get('disc')
     print('Checking your original disc image (read only)...',flush=True)
     boot,_,disc=read_title(image);print(f"{disc['title']} | {disc['disc_id']} v{disc['revision']}",flush=True)
-    rec=cfg.get('disc')
-    if cs.cached_ok(rec) and Path(rec['path'])==image:print('This image is the fully verified USA v1.02 disc (all sectors match).',flush=True)
-    else:
-        if rec and rec.get('sha256')==cs.LOGICAL_HASH:print('Note: this image is a verified copy, but the file has changed since verification. The boot program still matches.',flush=True)
-        else:print('Boot program matches. Use "Verify entire disc" in the launcher once to confirm every sector.',flush=True)
+    verified=cs.cached_ok(rec) and rec.get('path')==rec['stamp']['path']==str(image)
+    if verified:print('This image is the fully verified USA v1.02 disc (all sectors match).',flush=True)
+    elif a.milestone_a and not a.build_only:
+        raise ValueError('A milestone A mission audit requires a verified image. Re-run with --verify-full and your disc path.')
+    elif isinstance(rec,dict) and rec.get('sha256')==cs.LOGICAL_HASH:
+        print('The boot program matches, but this file does not match the saved verification. Verify this image to confirm every sector.',flush=True)
+    else:print('Boot program matches. Use "Verify entire disc" in the launcher once to confirm every sector.',flush=True)
     state=None
     if a.state:
         state=cs.safe_state(data,a.state);print('Resuming save-state snapshot: '+state.name+'\n(This is a runtime snapshot, not an in-game save.)',flush=True)
-    mode='compat' if a.compat or (cfg.get('mode')=='compat' and not a.native) else 'hybrid'
-    native=None if mode=='compat' else ensure_native(boot,data/'native'/ARCH,a.rebuild)
+    mode='compat' if a.compat or (cfg.get('mode')=='compat' and not (a.native or a.milestone_a)) else 'hybrid'
+    cache=data/'native'/ARCH
+    if a.milestone_a:
+        cache=cache/'milestone-a'
+        print('Experimental milestone A: live runs need the rebuilt hybrid host and use first-call auditing.',flush=True)
+    native=None if mode=='compat' else ensure_native(boot,cache,a.rebuild,milestone_a=a.milestone_a)
     if a.build_only:return 0
+    runtime=ROOT/'runtime'
     exe=runtime/('PPSSPPWindows64.exe' if WIN else 'PPSSPPSDL');(data/'logs').mkdir(parents=True,exist_ok=True)
     if not exe.is_file():raise ValueError('Missing hybrid runtime. Extract the entire ZIP, or see the runtime build instructions.')
     if not WIN and not os.access(exe,os.X_OK):exe.chmod(exe.stat().st_mode|0o100)
+    stick=cs.stick(data).parent
+    settings=stick/'PSP/SYSTEM';settings.mkdir(parents=True,exist_ok=True)
+    ini=settings/'ppsspp.ini'
+    if not ini.exists():ini.write_text(DEFAULT_INI,encoding='utf-8')
+    display=prepare_display(ini,cfg,a)
     controls=settings/'controls.ini'
     if not controls.exists():controls.write_text('; No mapping section: use the platform defaults on first launch.\n',encoding='utf-8')
     if native:set_hybrid_cpu(ini)
@@ -189,7 +252,7 @@ def main():
         except (OSError,ValueError) as e:print('Could not update the automatic save backup: '+str(e),flush=True)
     log=data/'logs'/('session-'+time.strftime('%Y%m%d-%H%M%S')+'-'+str(os.getpid())+'.txt')
     env={k:v for k,v in os.environ.items() if k not in ('BP_AOT_PATH','BP_AOT_LOG','BP_AOT_AUDIT')}
-    if native:env.update(BP_AOT_PATH=str(native),BP_AOT_LOG=str(log),BP_AOT_AUDIT='1' if a.audit else '0')
+    if native:env.update(BP_AOT_PATH=str(native),BP_AOT_LOG=str(log),BP_AOT_AUDIT='1' if a.audit or a.milestone_a else '0')
     env['XDG_CONFIG_HOME']=str(data/'config')
     if WIN:
         # This runtime and its settings are private to the kit, not any system install.
@@ -204,9 +267,16 @@ def main():
     if rc:raise RuntimeError(f'Runtime exited with status {rc}. See README.md > Troubleshooting.')
     if native:
         rows=log.read_text(errors='replace').splitlines() if log.is_file() else []
-        counters=next((dict(re.findall(r'(\w+)=(\d+)',s)) for s in reversed(rows) if s.startswith(('sample ','stop '))),{})
-        if not any('exact=' in s for s in rows) or not int(counters.get('calls',0)):
-            raise RuntimeError('No native execution recorded. Was the player closed before boot? Check '+str(log)+'; --compat is emulation only.')
+        if a.milestone_a:
+            try:counters=milestone_counters(rows)
+            except RuntimeError as exc:raise RuntimeError(f'{exc} See {log}') from exc
+            print(f"Milestone A: {counters['promoted_audited']:,} newly admitted routines audited; "
+                  f"{counters['promoted_calls']:,} calls to them ({counters['vfpu_calls']:,} to VFPU-move routines).",flush=True)
+        else:
+            last=next((s for s in reversed(rows) if s.startswith(('sample ','stop '))),'')
+            counters=dict(re.findall(r'(\w+)=(\d+)',last))
+            if not any('exact=' in s for s in rows) or not int(counters.get('calls',0)):
+                raise RuntimeError('No native execution recorded. Was the player closed before boot? Check '+str(log)+'.')
         print(f"Native execution recorded: {int(counters['calls']):,} calls, {int(counters['distinct']):,} distinct entries.",flush=True)
         if int(counters.get('mismatches',0)) or int(counters.get('invalid_accesses',0)):
             print('The native bridge reported a discrepancy. Keep the session log; try --compat to compare.',file=sys.stderr)

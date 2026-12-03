@@ -11,9 +11,41 @@
  # --- the recompiler -----------------------------------------------------------
  
  add_subdirectory(tools/allegrexrecomp)
+--- a/tools/allegrexrecomp/decode.c
++++ b/tools/allegrexrecomp/decode.c
+@@ -436,10 +436,14 @@
+     switch (RS_F(w)) {
+     case 0x00: return A_MFC1;    /* mfc2: integer move, no vector register */
+     case 0x02: return A_CFC1;    /* cfc2 */
+-    case 0x03: return A_MFV;
++    case 0x03:
++        if (w & 0xFF00) return A_VFPU_UNKNOWN;  /* noncanonical encoding */
++        return (w & 0x80) ? A_MFVC : A_MFV;
+     case 0x04: return A_MTC1;    /* mtc2 */
+     case 0x06: return A_CTC1;    /* ctc2 */
+-    case 0x07: return A_MTV;
++    case 0x07:
++        if (w & 0xFF00) return A_VFPU_UNKNOWN;
++        return (w & 0x80) ? A_MTVC : A_MTV;
+     case 0x08:
+         switch (RT_F(w) & 3) {
+         case 0: set_branch(in, addr, 0); return A_BVF;
 --- a/tools/allegrexrecomp/emit.c
 +++ b/tools/allegrexrecomp/emit.c
-@@ -519,14 +519,23 @@
+@@ -364,6 +364,12 @@
+     /* --- VFPU: the subset with a real implementation. Everything else in the
+        vector unit still falls through to a trap below, which is deliberate --
+        see include/psprecomp/vfpu.h. --- */
++    case A_MFV:
++        if (DEST_ZERO(in->rt)) fprintf(f, "%s;\n", ind);
++        else fprintf(f, "%s%s = psp_mfv(%u);\n", ind, rt, in->vd);
++        return;
++    case A_MTV:
++        fprintf(f, "%spsp_mtv(%u, %s);\n", ind, in->vd, rt); return;
+     case A_LV_S:
+         fprintf(f, "%spsp_lv_s(%u, %s + %d);\n", ind, in->vt, rs, in->imm & ~3); return;
+     case A_LV_Q:
+@@ -519,14 +525,23 @@
  
  /* ---- one function -------------------------------------------------------- */
  
@@ -42,7 +74,7 @@
      for (uint32_t a = fn->start; a < fn->end; a += 4) {
          if (!owned_by(an, a, owner)) continue;
          a_insn in;
-@@ -555,6 +564,17 @@
+@@ -555,6 +570,17 @@
          if (c->is_slot[i] && c->is_label[i] && owned_by(an, a + 4, owner))
              c->is_label[widx(an, a + 4)] = 1;
      }
@@ -60,7 +92,7 @@
  
      fprintf(f, "\n/* ---------------------------------------------------------------\n");
      fprintf(f, " * psp_func_%08X  --  %u instructions, %u bytes\n",
-@@ -789,13 +809,37 @@
+@@ -789,13 +815,37 @@
       * how it surfaced -- reach went *down* while every other measure improved.
       *
       * So if the last instruction emitted could fall through, and the address
@@ -100,7 +132,15 @@
      }
      fprintf(f, "}\n");
  
-@@ -972,6 +1016,31 @@
+@@ -829,6 +879,7 @@
+         " */\n"
+         "#ifndef PSPRECOMP_GENERATED_H\n"
+         "#define PSPRECOMP_GENERATED_H\n"
++        "#define PSPRECOMP_SCALAR_VFPU_MOVES 1\n"
+         "\n"
+         "#include <psprecomp/recomp_rt.h>\n"
+         "#include <psprecomp/dispatch.h>\n"
+@@ -972,6 +1023,31 @@
          return -1;
      }
  
@@ -148,6 +188,42 @@
      }
      an->scan_base = e->text_addr;
      an->scan_size = e->text_size;
+--- a/include/psprecomp/vfpu.h
++++ b/include/psprecomp/vfpu.h
+@@ -45,6 +45,11 @@
+ /* Resolve a 7-bit register field and width into up to four indices into
+  * psp_cpu.v[]. Returns the number of lanes. */
+ int psp_vfpu_regs(uint32_t vreg, int size, int out[4]);
++
++/* Copy one encoded scalar data register, bit-for-bit. These moves do not
++ * apply or consume prefixes and never access VFPU control registers. */
++uint32_t psp_mfv(uint32_t lane);
++void psp_mtv(uint32_t lane, uint32_t bits);
+
+ /* Load/store. Quad forms are 16-byte aligned on hardware; the address is
+  * masked rather than faulting, which is what the hardware does. */
+--- a/src/vfpu.c
++++ b/src/vfpu.c
+@@ -74,6 +74,19 @@
+                            : mtx * 4 + col  * 32 + step;
+     }
+     return len;
++}
++
++uint32_t psp_mfv(uint32_t lane) {
++    int r[4]; uint32_t bits;
++    psp_vfpu_regs(lane, 1, r);
++    memcpy(&bits, &psp_cpu.v[r[0]], sizeof bits);
++    return bits;
++}
++
++void psp_mtv(uint32_t lane, uint32_t bits) {
++    int r[4];
++    psp_vfpu_regs(lane, 1, r);
++    memcpy(&psp_cpu.v[r[0]], &bits, sizeof bits);
+ }
+
+ /* ---- load / store -------------------------------------------------------- */
 --- a/src/hle/threadman.c
 +++ b/src/hle/threadman.c
 @@ -82,6 +82,7 @@
@@ -231,6 +307,41 @@
      /* NIDs are SHA-1(name)[0:4] little-endian; tests/test_hle.c verifies every
       * pair below. */
      psp_hle_register(0x446D8DE6, "ThreadManForUser", "sceKernelCreateThread",            hle_CreateThread);
+--- a/tests/test_decode.c
++++ b/tests/test_decode.c
+@@ -209,6 +209,12 @@
+     CHECK(in.op == A_VFPU_UNKNOWN,
+           "an unmapped VFPU encoding stays VFPU-unknown (got %s)", a_mnemonic(in.op));
+
++    dec(0x4864007F, 0, A_MFV, "mfv lane 127");
++    dec(0x48E40000, 0, A_MTV, "mtv lane 0");
++    dec(0x48640080, 0, A_MFVC, "mfvc is not a scalar move");
++    dec(0x48E40083, 0, A_MTVC, "mtvc is not a scalar move");
++    dec(0x48E48102, 0, A_VFPU_UNKNOWN, "reserved move encoding");
++
+     /* lv.q / sv.q are ordinary opcodes and we do decode those. */
+     dec(0xD8000000, 0x08900000, A_LV_Q, "lv.q");
+     dec(0xF8000000, 0x08900000, A_SV_Q, "sv.q");
+--- a/tests/test_vfpu.c
++++ b/tests/test_vfpu.c
+@@ -348,6 +348,17 @@
+     psp_cpu_reset();
+     psp_vfpu_reset();
+
++    /* Raw moves use the scalar view, even with an outstanding prefix. */
++    psp_vfpu_set_prefix(0, 0x12345);
++    for (uint32_t lane = 0; lane < 128; lane++) {
++        int r[4]; uint32_t bits;
++        psp_mtv(lane, 0x7F800001u + lane);
++        psp_vfpu_regs(lane, 1, r);
++        memcpy(&bits, &psp_cpu.v[r[0]], sizeof bits);
++        CHECK(bits == 0x7F800001u + lane && psp_mfv(lane) == bits, "raw lane bits");
++    }
++    CHECK(psp_vfpu_prefix_pending(), "data moves preserve pending prefix");
++    psp_vfpu_reset();
+     test_register_addressing();
+     test_load_store();
+     test_arithmetic();
 --- a/tests/test_hle.c
 +++ b/tests/test_hle.c
 @@ -215,11 +215,17 @@

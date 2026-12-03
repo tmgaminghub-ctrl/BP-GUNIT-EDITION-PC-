@@ -106,15 +106,19 @@ def logical_hash(d,progress=lambda n,t:None,cancel=lambda:False):
         count=min(1024,n-i);h.update(d.read(i,count*SECTOR));progress(i+count,n)
     return h.hexdigest()
 
-def verify(path,progress=lambda n,t:None,cancel=lambda:False):
-    path=Path(path).resolve(strict=True);before=stamp(path);_,_,desc=read_title(path)
+def verified_boot(path,progress=lambda n,t:None,cancel=lambda:False):
+    """Keep the gated boot from the same verification pass; no disc files are written."""
+    path=Path(path).resolve(strict=True);before=stamp(path);boot,_,desc=read_title(path)
     with path.open('rb') as f:
         d=Disc(f)
         if d.length!=TOTAL:raise ValueError('This is not the complete USA v1.02 disc. Its logical size differs.')
         digest=logical_hash(d,progress,cancel)
     if before!=stamp(path):raise ValueError('The image changed while it was being read. Please verify again.')
     if digest!=LOGICAL_HASH:raise ValueError('Full-disc verification failed. The boot program matches, but some disc content differs. Use a complete, unmodified USA v1.02 dump.')
-    return {'path':str(path),'stamp':before,'sha256':digest,'format':desc['format'],'logical_bytes':TOTAL,'verified_at':int(time.time()*1_000_000_000)}
+    return boot, {'path':str(path),'stamp':before,'sha256':digest,'format':desc['format'],'logical_bytes':TOTAL,'verified_at':int(time.time()*1_000_000_000)}
+
+def verify(path,progress=lambda n,t:None,cancel=lambda:False):
+    return verified_boot(path,progress,cancel)[1]
 
 def stick(data):return Path(data)/'config/ppsspp/PSP'
 def savedir(data):return stick(data)/'SAVEDATA'
