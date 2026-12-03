@@ -160,6 +160,10 @@ def smoke(archive):
             python = root/'vendor/python-win64/python.exe'; env['PATH'] = str(Path(os.environ['SystemRoot'])/'System32')
         def run(cmd, **kw): subprocess.run(cmd, check=True, env=env, cwd=root, timeout=240, **kw)
         run([python,'-B','tools/verify_files.py'])
+        if os.name != 'nt':
+            libs = subprocess.check_output(['ldd', root/'runtime/PPSSPPSDL'], text=True)
+            missing = [line.strip() for line in libs.splitlines() if 'not found' in line]
+            if missing: raise RuntimeError('Missing player libraries: ' + ', '.join(missing))
         run([root/'Play Bulletproof.exe','--help'] if os.name == 'nt' else [root/'Play on Linux.sh','--help'], stdout=subprocess.DEVNULL)
         run([python,'-B','tests/smoke_hybrid_kit.py','--exercise',tmp])
         print('Full hybrid kit verified on', sys.platform, flush=True)

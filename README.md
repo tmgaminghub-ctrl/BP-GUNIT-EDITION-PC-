@@ -32,9 +32,9 @@ To create the GitHub repository from a local copy, see [scripts/push-to-github.s
 - **Windows x64:** Python/Tk, the patched emitter, TinyCC and the modified Windows player are bundled. Use a PC with a working graphics driver.
 - **Linux x86-64:** the player and toolchain are built on **Ubuntu 24.04**. You need Python 3.11+ with Tk, GNU `ld`, libc headers, the player's shared libraries and a desktop graphics driver. For Ubuntu 24.04 desktop:
   ```sh
-  sudo apt install python3 python3-tk binutils libc6-dev libsdl2-2.0-0 libsdl2-ttf-2.0-0 \
-    libglew2.2 libzip-dev libminiupnpc-dev libsnappy-dev libzstd1 libfontconfig1 \
-    libopengl0 libgl1 libgl1-mesa-dri
+  # From the extracted Bulletproof PC folder:
+  sudo apt update
+  xargs -a rebuild/linux-runtime-packages.txt sudo apt install -y
   ```
 - Your own complete USA v1.02 disc image (`.iso`, or a CISO v1 `.cso`) of **ULUS10128**. Other regions, revisions, trimmed/“cleaned” images and archives are rejected.
 - Allow at least 500 MB for extraction, plus space for your disc, local builds and saves. The kit folder and `Play-Data/` must be writable. Your disc is opened **read-only** and never modified.

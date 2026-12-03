@@ -2,7 +2,7 @@
 """Package a built kit without ever walking user saves, build caches or a disc.
 Usage: python3 rebuild/package.py STAGED-KIT /path/to/release.zip
 """
-import hashlib,shutil,sys,zipfile
+import hashlib,shutil,sys,tarfile,zipfile
 from pathlib import Path
 ROOT_FILES=['START HERE.txt','README.md','CONTRIBUTING.md','THIRD-PARTY.md','LICENSE.txt','Play Bulletproof.exe','Play on Linux.sh','play.py']
 TREES=['bin','bridge','docs','guide','launcher','rebuild','scripts','tests','toolkit','tools','vendor','runtime/assets','.github/workflows']
@@ -21,22 +21,31 @@ GAME_EXT={'.cso','.iso','.pmf','.at3','.ppst','.prx','.pbp','.elf'}
 def sha(p):
     with p.open('rb') as f:return hashlib.file_digest(f,'sha256').hexdigest()
 
+def check_name(rel):
+    if (rel.name.lower() in FORBIDDEN or rel.suffix.lower() in GAME_EXT or
+            {part.lower() for part in rel.parts} & {'play-data','psp_game','savedata','ppsspp_state'}):
+        raise ValueError('Unexpected test or disc artifact in packaged tree: '+str(rel))
+
+def check_source_archive(archive):
+    with tarfile.open(archive, 'r|*') as src:
+        for member in src:check_name(Path(member.name))
+
 def files(root):
     fs={root/p for p in ROOT_FILES+REQUIRED}
     for directory in TREES:
         for p in (root/directory).rglob('*'):
             if not p.is_file() or any(x in ('.git','__pycache__') for x in p.parts) or p.suffix=='.pyc' or p.name.endswith('~'):continue
-            parts={part.lower() for part in p.relative_to(root).parts}
-            if (p.name.lower() in FORBIDDEN or p.suffix.lower() in GAME_EXT or
-                    parts & {'play-data','psp_game','savedata','ppsspp_state'}):
-                raise ValueError('Unexpected test or disc artifact in packaged tree: '+str(p))
+            check_name(p.relative_to(root))
             fs.add(p)
     for p in fs:
         if not p.is_file() or p.is_symlink():raise ValueError('Missing file or unsupported link: '+str(p))
     return sorted(fs,key=lambda p:p.relative_to(root).as_posix())
 
 def main(root,output):
-    root=root.resolve();fs=files(root);manifest=root/'SHA256SUMS.txt';manifest.write_bytes(''.join(sha(p)+'  '+p.relative_to(root).as_posix()+'\n' for p in fs).encode('utf-8'))
+    root=root.resolve();fs=files(root)
+    for archive in ('source/runtime-source.tar.xz','vendor/source/tinycc-0.9.27.tar.gz'):
+        check_source_archive(root/archive)
+    manifest=root/'SHA256SUMS.txt';manifest.write_bytes(''.join(sha(p)+'  '+p.relative_to(root).as_posix()+'\n' for p in fs).encode('utf-8'))
     with zipfile.ZipFile(output,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=7) as z:
         for p in sorted([*fs,manifest],key=lambda p:p.relative_to(root).as_posix()):
             name=p.relative_to(root).as_posix();info=zipfile.ZipInfo('Bulletproof PC/'+name,(2000,1,1,0,0,0));info.create_system=3;info.external_attr=((0o100755 if p.stat().st_mode&0o111 else 0o100644)<<16);info.compress_type=zipfile.ZIP_STORED if p.suffix.lower() in ('.xz','.bz2','.png','.zip','.jpg','.mp4') else zipfile.ZIP_DEFLATED
