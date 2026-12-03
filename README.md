@@ -4,14 +4,13 @@ An offline, unofficial x86-64 **campaign launcher and player** for **50 Cent: Bu
 
 This is a **hybrid static recompilation**: the kit compiles part of the game engine from *your* disc on *your* PC, and a modified PPSSPP 1.20.4 runtime supplies the rest (remaining instructions, threads, graphics, sound, input, files, saves). It is not an emulator-free conversion of the whole game, and it is not a shortcut to a stock emulator launch. **No game data, save file or pre-compiled game module is included** — the disc image and every save are yours.
 
-## Download the launcher
+## Download the hybrid player
 
-Open [Releases](../../releases) and choose a named ZIP under **Assets**, not “Source code”:
+**[Download Bulletproof-Hybrid-PC-x64.zip](https://github.com/tmgaminghub-ctrl/BP-GUNIT-EDITION-PC-/releases/latest/download/Bulletproof-Hybrid-PC-x64.zip)** · [Release notes and checksum](https://github.com/tmgaminghub-ctrl/BP-GUNIT-EDITION-PC-/releases/latest)
 
-- **Windows x64 — `Bulletproof-Launcher-Windows-x64.zip`:** extract everything and double-click **Play Bulletproof.exe**. Python and Tcl/Tk are included.
-- **Linux x64 or Windows with Python — `Bulletproof-Launcher-Python.zip`:** install Python 3.11+ with Tk, extract everything, then run `sh './Play on Linux.sh'` or open `Play on Windows.cmd`.
+The same ZIP contains the **launcher, both modified players and both native build toolchains**. Extract it all, not just the EXE. On Windows x64 open **Play Bulletproof.exe**; on Linux x86-64 see Requirements below and run `sh './Play on Linux.sh'`. Select your own supported disc and press **PLAY CAMPAIGN**. No game is included.
 
-These downloads can verify your disc and manage local saves. They **do not include the game, PPSSPP or the hybrid build tools**. For playback, see `START HERE.txt` inside the download. `SHA256SUMS.txt` on the release page lists both archive hashes. The full-kit requirements below apply to a separately staged player, not the launcher-only ZIPs.
+The [older launcher-only downloads](https://github.com/tmgaminghub-ctrl/BP-GUNIT-EDITION-PC-/releases/tag/launcher-v1.0.0) can verify a disc and manage saves but contain no player. GitHub's automatic “Source code” archives aren't play kits either.
 
 ## This repository
 
@@ -20,8 +19,8 @@ This is the **source repository**. It holds the launcher, the host-side recompil
 ![Campaign launcher](docs/screenshots/launcher.png)
 
 ```sh
-git clone https://github.com/OWNER/bulletproof-pc.git
-cd bulletproof-pc
+git clone https://github.com/tmgaminghub-ctrl/BP-GUNIT-EDITION-PC-.git
+cd BP-GUNIT-EDITION-PC-
 python3 scripts/check_source_only.py    # the tree contains no game data or generated binaries
 python3 tests/test_disc.py && python3 tests/test_launcher.py && python3 tests/test_campaign.py
 ```
@@ -30,15 +29,15 @@ To create the GitHub repository from a local copy, see [scripts/push-to-github.s
 
 ## Requirements
 
-- **Windows x64:** nothing besides the kit. Bundled Python, the `allegrexrecomp` compiler and the C compiler are inside the ZIP. Windows testing was done under Wine 10; it has not been checked on a physical Windows machine.
-- **Linux x64:** Python 3.11+ with Tk (for the launcher), a C compiler (`tcc` + GNU `ld` is fastest, `cc` works), a desktop OpenGL driver and sound. Built and played on **Debian 13**. On Debian/Ubuntu:
+- **Windows x64:** Python/Tk, the patched emitter, TinyCC and the modified Windows player are bundled. Use a PC with a working graphics driver.
+- **Linux x86-64:** the player and toolchain are built on **Ubuntu 24.04**. You need Python 3.11+ with Tk, GNU `ld`, libc headers, the player's shared libraries and a desktop graphics driver. For Ubuntu 24.04 desktop:
   ```sh
-  sudo apt install python3 python3-tk tcc binutils libsdl2-2.0-0 libsdl2-ttf-2.0-0 \
-    libglew2.2 libzip5 libminiupnpc18 libsnappy1v5 libzstd1 libfontconfig1 \
-    libpng16-16t64 libopengl0 libgl1
+  sudo apt install python3 python3-tk binutils libc6-dev libsdl2-2.0-0 libsdl2-ttf-2.0-0 \
+    libglew2.2 libzip-dev libminiupnpc-dev libsnappy-dev libzstd1 libfontconfig1 \
+    libopengl0 libgl1 libgl1-mesa-dri
   ```
 - Your own complete USA v1.02 disc image (`.iso`, or a CISO v1 `.cso`) of **ULUS10128**. Other regions, revisions, trimmed/“cleaned” images and archives are rejected.
-- About 300 MB free space for the kit plus its local build cache. The kit folder and `Play-Data/` must be writable. Your disc is opened **read-only** and never modified.
+- Allow at least 500 MB for extraction, plus space for your disc, local builds and saves. The kit folder and `Play-Data/` must be writable. Your disc is opened **read-only** and never modified.
 
 ## Start
 
@@ -106,7 +105,7 @@ Saves are ordinary PSP saves in `Play-Data/config/ppsspp/PSP/SAVEDATA/ULUS101280
 
 The kit compiles the engine's code on your PC; the PSP runtime is still there for the remaining instructions and for graphics, audio, input, files and saves. **Hybrid, not standalone.** [guide/UPSTREAM.md](guide/UPSTREAM.md) lists precisely what an emulator-free build of this title would need (full-code emission including VFPU and the six support modules, a Geometry Engine renderer, kernel services, codecs, timing) and where the early standalone attempt actually stopped. `--compat` and the session counters let you see the difference instead of taking it on faith.
 
-**Development milestone A:** the [progress report](guide/MILESTONE-A.md) shows word-merge and VFPU-move routines checked against PPSSPP's interpreter on synthetic inputs. `tools/measure_milestone_a.py` compares static selection on your verified disc without a player; `play.py --milestone-a` audits calls in a rebuilt kit. These are opt-in developer tools. There is no new title coverage or mission result yet.
+**Development milestone A:** the [progress report](guide/MILESTONE-A.md) shows word-merge and VFPU-move routines checked against PPSSPP's interpreter on synthetic inputs. `tools/measure_milestone_a.py` compares static selection on your verified disc without a player; `play.py --milestone-a` audits calls with the host included in the full hybrid kit. These are opt-in developer tools. There is no new title coverage or mission result yet.
 
 ## About “the full game”
 
@@ -114,7 +113,7 @@ The launcher verifies that the **whole disc** — all 823,360 sectors, 869 files
 
 ## What is native?
 
-`andyst-dev/psprecomp` emits C from your disc on your machine. This kit compiles **659 complete routines + 11,021 straight-line instruction sequences = 84,768 of the 199,087 instruction positions** in the engine's `.text` (**42.58% static selection** — not “42.58% of play time”). At boot, 11,679 of 11,680 entries install with exactly matching instruction words; the last one stays on the normal host path. The PPSSPP host runs everything else. Play evidence and end-of-session counters are in [guide/PLAYTEST.md](guide/PLAYTEST.md).
+`andyst-dev/psprecomp` emits C from your disc on your machine. In the recorded scalar playtest the kit compiled **659 complete routines + 11,021 straight-line instruction sequences = 84,768 of the 199,087 instruction positions** in the engine's `.text` (**42.58% static selection** — not “42.58% of play time”). In that run, 11,679 of 11,680 entries installed with exactly matching instruction words; the last one stays on the normal host path. The PPSSPP host runs everything else. Play evidence and end-of-session counters are in [guide/PLAYTEST.md](guide/PLAYTEST.md).
 
 ## Command line (optional)
 
@@ -141,7 +140,7 @@ python3 tools/verify_files.py               # check the kit's own files; ignores
 - **Disc rejected:** use an unmodified complete USA 1.02 image (raw ISO or CISO v1). Expected boot SHA-256: `3db80280dbfcac7bba87160c00e7bcc94686a96e804d00cdd4ad6cbcd0ca5fc8`. A filename change does not change a revision. Emulators' savestates, ISOs with the plain `BOOT.BIN` removed and “CSO re-packed by a different tool” images can all fail verification.
 - **“The image changed since verification”:** the file was replaced, moved or touched by a sync tool. Verify again; your saves are unaffected.
 - **Nothing opens / compilation failed:** extract the entire ZIP (not running from inside it), avoid Program Files, prefer a short path, and read `Play-Data/native/<platform>/compile.txt`. `--rebuild` regenerates the module without touching saves.
-- **Linux missing library or `GLIBC_*` / `GLIBCXX_*` error:** `ldd runtime/PPSSPPSDL` lists unresolved libraries. The supplied binary needs up to `GLIBC_2.38` / `GLIBCXX_3.4.32`, `libminiupnpc.so.18`, `libzip.so.5`, `libGLEW.so.2.2` and SDL2; install matching packages or [build the host for your distro](rebuild/BUILDING.md). Don't symlink incompatible versions. This is not an AppImage.
+- **Linux missing library or `GLIBC_*` / `GLIBCXX_*` error:** `ldd runtime/PPSSPPSDL` lists unresolved libraries. Compare with `rebuild/linux-libraries.txt` inside the ZIP (build-time `ldd` output); install matching packages or [build the host for your distro](rebuild/BUILDING.md). Don't symlink incompatible versions. This is not an AppImage.
 - **Black screen after the legal text:** short transitions are normal. Keep the disc file available. This build uses PPSSPP's matched static FFmpeg; unrelated system FFmpeg builds were seen to hang during movies. Try another renderer or 1× resolution in the runtime settings, and restart.
 - **No input or sound:** focus the game window; arrows are the D-pad, movement is I/J/K/L; check the output device and close other player instances. On Linux, `SDL_AUDIODRIVER` can be set to a driver that fits your system.
 - **Saves seem missing:** the same kit folder with the launcher keeps one memory stick in `Play-Data/`; a different `--data` folder is a different stick. Restore a backup ZIP's `ULUS101280000/` folder into `Play-Data/config/ppsspp/PSP/SAVEDATA/` if needed.
@@ -150,6 +149,6 @@ python3 tools/verify_files.py               # check the kit's own files; ignores
 
 - [CONTRIBUTING.md](CONTRIBUTING.md): ground rules (no game data, no overclaiming), how to run the synthetic tests, what a good PR includes.
 - `scripts/check_source_only.py` and `scripts/check_docs.py` run in CI: they fail if a commit would carry game data, a generated module or a broken local doc link, or if any sentence presents this hybrid as emulator-free without denying it.
-- `.github/workflows/ci.yml` runs the unit suites on Linux, Windows and macOS with Python 3.11–3.13.
+- The [hybrid release workflow](.github/workflows/hybrid-kit.yml) verifies the ZIP, builds scalar and experimental modules from hand-written guest code and boots them with the packaged players. These checks do not play a retail mission.
 
 Not affiliated with the game's publishers, artists, Sony or the PPSSPP team. See [THIRD-PARTY.md](THIRD-PARTY.md) for licenses and [rebuild/BUILDING.md](rebuild/BUILDING.md) for how everything is built.

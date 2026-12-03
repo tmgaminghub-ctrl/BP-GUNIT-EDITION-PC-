@@ -86,6 +86,48 @@ def split_for_cc(path):
     if start!=b or not units:raise ValueError('Cannot partition generated code')
     tail=path.with_name('dispatch.c');tail.write_text(pre+'\n'.join(decl)+'\n'+s[b:]);return [*units,tail]
 
+def build_fixed_module(fixed, d, logs, *, milestone_a=False):
+    """Emit and compile an already relocated ELF. Used after the disc gate, or
+    directly by the synthetic release check in its temporary directory."""
+    tool = ROOT/'bin'/ARCH/('allegrexrecomp.exe' if WIN else 'allegrexrecomp')
+    packaged = ROOT/'vendor'/('tinycc-win64/tcc.exe' if WIN else 'tinycc-linux-x64/tcc')
+    if WIN:
+        cc = str(packaged)
+    else:
+        tcc = str(packaged) if packaged.is_file() else shutil.which('tcc')
+        cc = (tcc if shutil.which('ld') else None) or shutil.which('cc')
+    if not cc: raise ValueError('Install GNU binutils and libc development headers or a C compiler, then retry.')
+    if not WIN:
+        for exe in (tool, packaged):
+            if exe.is_file() and not os.access(exe, os.X_OK): exe.chmod(exe.stat().st_mode | 0o100)
+    print('Generating C with allegrexrecomp...',flush=True)
+    emitted,header=emit_engine(tool,fixed,d,log=logs/'emitter.txt')
+    source=d/'local.c'; counts=emit_local(emitted,header,fixed,source,milestone_a=milestone_a)
+    del emitted,header
+    print(f"Compiling {counts['leaves']} whole routines and {counts['spans']} additional straight-line code sequences...",flush=True)
+    if milestone_a:
+        positions = counts['guest_instructions_in_leaves'] + counts['guest_instructions_in_spans']
+        print(f"Milestone A static selection: {counts['promoted_whole']} additional whole routines; "
+              f"{counts['vfpu_whole']} contain {counts['vfpu_move_positions']} VFPU data moves. "
+              f"{positions:,} / {ENGINE_TEXT_WORDS:,} engine positions selected (not runtime coverage).",flush=True)
+    flags=['-shared'] if WIN else ['-shared','-fPIC','-O0','-fvisibility=hidden'] if Path(cc).name!='tcc' else ['-shared','-fPIC']
+    # TinyCC's -shared emits a normal PE DLL; it also honors __declspec(dllexport).
+    units=[source] if WIN or Path(cc).name=='tcc' else split_for_cc(source)
+    inc=['-I'+str(ROOT/'bridge'),'-I'+str(ROOT/'toolkit/include')]
+    if not WIN and Path(cc).name=='tcc':
+        # Link the freestanding object with a non-executable stack. Some TinyCC
+        # versions omit the modern ELF stack note on shared-library output.
+        tcc_flags = ['-B'+str(packaged.parent)] if cc == str(packaged) else []
+        commands=[[cc,*tcc_flags,'-c','-fPIC',*inc,str(source),'-o',str(d/'local.o')],
+                  [shutil.which('ld'),'-shared','-z','noexecstack','-z','relro','-z','now','-o',str(d/PLUGIN),str(d/'local.o')]]
+    else:commands=[[cc,*flags,*inc,*map(str,units),'-o',str(d/PLUGIN)]]
+    with (logs/'compile.txt').open('wb') as log:
+        for cmd in commands:
+            proc=subprocess.run(cmd,stdout=log,stderr=subprocess.STDOUT)
+            if proc.returncode:break
+    if proc.returncode or not (d/PLUGIN).exists():raise RuntimeError('Native compilation failed: '+str(logs/'compile.txt')+'\n'+(logs/'compile.txt').read_text(errors='replace')[-1200:])
+    return counts
+
 def ensure_native(boot,cache,rebuild,*,milestone_a=False):
     tool=ROOT/'bin'/ARCH/('allegrexrecomp.exe' if WIN else 'allegrexrecomp'); plugin=cache/PLUGIN; meta=cache/'build.json'; cache.mkdir(parents=True,exist_ok=True)
     if not tool.is_file():raise ValueError('Recompiler missing. Extract the entire kit.')
@@ -97,36 +139,9 @@ def ensure_native(boot,cache,rebuild,*,milestone_a=False):
         except (KeyError,ValueError):valid=False
         if valid:
             print(f"Using verified local module: {m['leaves']} complete routines + {m['spans']} AOT instruction sequences.",flush=True);return plugin
-    cc=str(ROOT/'vendor/tinycc-win64/tcc.exe') if WIN else ((shutil.which('tcc') if shutil.which('ld') else None) or shutil.which('cc'))
-    if not cc:raise ValueError('Install a C compiler (e.g. sudo apt install gcc) then retry.')
-    if not WIN and not os.access(tool,os.X_OK):tool.chmod(tool.stat().st_mode|0o100)
     with tempfile.TemporaryDirectory(prefix='build-',dir=cache) as t:
         d=Path(t); fixed,*_=prepare(boot)
-        print('Generating C with allegrexrecomp...',flush=True)
-        emitted,header=emit_engine(tool,fixed,d,log=cache/'emitter.txt')
-        source=d/'local.c'; counts=emit_local(emitted,header,fixed,source,milestone_a=milestone_a)
-        del emitted,header
-        print(f"Compiling {counts['leaves']} whole routines and {counts['spans']} additional straight-line code sequences...",flush=True)
-        if milestone_a:
-            positions = counts['guest_instructions_in_leaves'] + counts['guest_instructions_in_spans']
-            print(f"Milestone A static selection: {counts['promoted_whole']} additional whole routines; "
-                  f"{counts['vfpu_whole']} contain {counts['vfpu_move_positions']} VFPU data moves. "
-                  f"{positions:,} / {ENGINE_TEXT_WORDS:,} engine positions selected (not runtime coverage).",flush=True)
-        flags=['-shared'] if WIN else ['-shared','-fPIC','-O0','-fvisibility=hidden'] if Path(cc).name!='tcc' else ['-shared','-fPIC']
-        # TinyCC's -shared emits a normal PE DLL; it also honors __declspec(dllexport).
-        units=[source] if WIN or Path(cc).name=='tcc' else split_for_cc(source)
-        inc=['-I'+str(ROOT/'bridge'),'-I'+str(ROOT/'toolkit/include')]
-        if not WIN and Path(cc).name=='tcc':
-            # Link the freestanding object with a non-executable stack. Some TinyCC
-            # versions omit the modern ELF stack note on shared-library output.
-            commands=[[cc,'-c','-fPIC',*inc,str(source),'-o',str(d/'local.o')],
-                      [shutil.which('ld'),'-shared','-z','noexecstack','-z','relro','-z','now','-o',str(d/PLUGIN),str(d/'local.o')]]
-        else:commands=[[cc,*flags,*inc,*map(str,units),'-o',str(d/PLUGIN)]]
-        with (cache/'compile.txt').open('wb') as log:
-            for cmd in commands:
-                proc=subprocess.run(cmd,stdout=log,stderr=subprocess.STDOUT)
-                if proc.returncode:break
-        if proc.returncode or not (d/PLUGIN).exists():raise RuntimeError('Native compilation failed: '+str(cache/'compile.txt')+'\n'+(cache/'compile.txt').read_text(errors='replace')[-1200:])
+        counts=build_fixed_module(fixed,d,cache,milestone_a=milestone_a)
         m={'signature':sig,'profile':profile,'boot_sha256':BOOT_HASH,**counts,'binary_sha256':sha(d/PLUGIN),'target':ARCH}
         os.replace(d/PLUGIN,plugin);(d/'receipt.json').write_text(json.dumps(m,indent=2)+'\n');os.replace(d/'receipt.json',meta)
     return plugin

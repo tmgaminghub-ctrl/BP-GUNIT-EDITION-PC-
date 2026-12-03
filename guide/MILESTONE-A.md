@@ -54,7 +54,7 @@ Read `delta.whole_routines` alongside `delta.net_positions` (positions gained mi
 
 ## Audit a mission locally
 
-Use a staged kit with **this branch's scripts and headers**, the same rebuilt emitter in `bin/linux-x64/` (or `bin/windows-x64/`), and a [rebuilt PPSSPP host](../rebuild/BUILDING.md) with the current `rebuild/runtime.patch`. For already-patched source from an older kit, refresh the bridge with `python3 bridge/patch_runtime.py /path/to/runtime-source` **before** rebuilding. The released player alone cannot run a v3 audit.
+The full hybrid ZIP includes the v3 emitter and host. If assembling your own kit, use matching scripts, headers, emitter and [rebuilt PPSSPP host](../rebuild/BUILDING.md) with the current `rebuild/runtime.patch`. For already-patched source from an older kit, refresh the bridge with `python3 bridge/patch_runtime.py /path/to/runtime-source` **before** rebuilding. The separate launcher-only release has no player or emitter.
 
 ```sh
 data='/path/to/scratch-profile'   # separate saves, cache and logs

@@ -14,14 +14,14 @@ This repository is **source-only**. It contains everything that is ours to publi
 | `toolkit/include/psprecomp/` | Public headers the generated code compiles against |
 | `rebuild/` | Build scripts and patches: Linux/Windows host builds, cross-build overlay, media fetch with pinned hashes, `package.py`, `psprecomp.patch`, `runtime.patch` |
 | `guide/` | Play evidence and counters, `CAMPAIGN.md` (what was and wasn't played), `UPSTREAM.md` (what emulator-free would require), third-party notices |
-| `docs/screenshots/` | Launcher screenshot and the short demo clip |
+| `docs/screenshots/` | Launcher screenshot |
 
 ## What is a release asset, not a commit
 
 `rebuild/package.py` builds the distributable ZIP from a staged kit. That ZIP contains files that must not live in git:
 
 - the modified PPSSPP runtime binaries and its **corresponding source** (`runtime-source.tar.xz`, GPL-2.0-or-later),
-- vendored CPython 3.13.17 (embeddable, incl. Tcl/Tk) and TinyCC 0.9.27 for Windows, with their license texts,
+- private Windows CPython 3.13 with Tcl/Tk, both patched emitters and TinyCC 0.9.27 for both targets, plus their source/notices as applicable,
 - the Windows launcher EXE,
 - `SHA256SUMS.txt` for the shipped files.
 
@@ -33,7 +33,7 @@ The game itself, any disc image, `BOOT.BIN`/`EBOOT.BIN`, `KEVLAR.BIN`, saves, sa
 
 ## CI
 
-`.github/workflows/ci.yml` runs, on Linux, Windows and macOS with Python 3.11–3.13: the source-only guard, a full `compileall`, the three unit-test suites, a parse check of the launcher, `sh -n` on the Linux entry point, and `scripts/check_docs.py`, which fails if a local docs link is broken or if any sentence presents the project as emulator-free without denying it.
+`milestone-a.yml` builds the pinned emitter and tests synthetic modules and the bridge. `hybrid-kit.yml` also builds the actual Windows and Linux players, assembles the full ZIP and boots a synthetic fixture from clean extractions. `hybrid-publish.yml` publishes only the tested ZIP for the exact `hybrid-v*` tag commit as the **latest release**. `launcher-download.yml` remains independent and its future releases do not replace the main download.
 
 ## Suggested repository metadata
 

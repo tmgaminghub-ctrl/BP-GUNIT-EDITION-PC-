@@ -4,9 +4,19 @@ Usage: python3 rebuild/package.py STAGED-KIT /path/to/release.zip
 """
 import hashlib,shutil,sys,zipfile
 from pathlib import Path
-ROOT_FILES=['START HERE.txt','README.md','THIRD-PARTY.md','LICENSE.txt','Play Bulletproof.exe','Play on Linux.sh','play.py']
-TREES=['bin','bridge','guide','launcher','rebuild','tests','toolkit','tools','vendor','runtime/assets']
-REQUIRED=['runtime/PPSSPPWindows64.exe','runtime/PPSSPPSDL','source/runtime-source.tar.xz']
+ROOT_FILES=['START HERE.txt','README.md','CONTRIBUTING.md','THIRD-PARTY.md','LICENSE.txt','Play Bulletproof.exe','Play on Linux.sh','play.py']
+TREES=['bin','bridge','docs','guide','launcher','rebuild','scripts','tests','toolkit','tools','vendor','runtime/assets','.github/workflows']
+REQUIRED=['runtime/PPSSPPWindows64.exe','runtime/PPSSPPSDL','source/runtime-source.tar.xz',
+          'runtime/assets/compat.ini','runtime/assets/lang/en_US.ini','runtime/assets/font_atlas.zim',
+          'bin/linux-x64/allegrexrecomp','bin/windows-x64/allegrexrecomp.exe','bridge/bp_abi.h',
+          'toolkit/include/psprecomp/recomp_rt.h','toolkit/tools/allegrexrecomp/emit.c','toolkit/LICENSE',
+          'vendor/tinycc-win64/tcc.exe','vendor/tinycc-win64/lib/libtcc1-64.a','vendor/tinycc-win64/COPYING.txt',
+          'vendor/tinycc-linux-x64/tcc','vendor/tinycc-linux-x64/COPYING.txt','vendor/source/tinycc-0.9.27.tar.gz',
+          'vendor/python-win64/pythonw.exe','vendor/python-win64/LICENSE.txt','vendor/python-win64/DLLs/_tkinter.pyd',
+          'launcher/campaign.py','tools/emitter.py','tools/leaves.py']
+FORBIDDEN={'installed.txt','engine-leaves.dll','engine-leaves.so','kevlar.bin','eboot.bin','boot.bin','levels.txt',
+           'umd_data.bin','build.json','campaign-launcher.json'}
+GAME_EXT={'.cso','.iso','.pmf','.at3','.ppst','.prx','.pbp','.elf'}
 
 def sha(p):
     with p.open('rb') as f:return hashlib.file_digest(f,'sha256').hexdigest()
@@ -16,8 +26,9 @@ def files(root):
     for directory in TREES:
         for p in (root/directory).rglob('*'):
             if not p.is_file() or any(x in ('.git','__pycache__') for x in p.parts) or p.suffix=='.pyc' or p.name.endswith('~'):continue
-            name=p.name.lower()
-            if name in ('installed.txt','engine-leaves.dll','engine-leaves.so','kevlar.bin','eboot.bin','boot.bin','engine.elf','build.json') or p.suffix.lower() in ('.cso','.iso','.pmf'):
+            parts={part.lower() for part in p.relative_to(root).parts}
+            if (p.name.lower() in FORBIDDEN or p.suffix.lower() in GAME_EXT or
+                    parts & {'play-data','psp_game','savedata','ppsspp_state'}):
                 raise ValueError('Unexpected test or disc artifact in packaged tree: '+str(p))
             fs.add(p)
     for p in fs:

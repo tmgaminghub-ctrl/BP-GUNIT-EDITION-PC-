@@ -1,4 +1,5 @@
-Release package test — campaign player + PC display options
+Historical release package test — campaign player + PC display options
+For the current rebuilt kit, see tests/smoke_hybrid_kit.py and rebuild/BUILDING.md.
 
 ZIP built by rebuild/package.py from this staged kit with the test-data
 allowlist. Included: launcher (campaign.py, campaign_store.py, art, stub EXE),

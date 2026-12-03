@@ -26,6 +26,18 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 3
+      - name: Stage the native MSBuild projects and verified Win64 media inputs
+        run: |
+          src="$RUNNER_TEMP/prepared/runtime-source"
+          python3 rebuild/media.py "$src" windows
+          python3 rebuild/windows-build-input.py "$src" "$RUNNER_TEMP/msbuild.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: msbuild-input
+          path: ${{ runner.temp }}/msbuild.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
 
   linux-host:
     needs: inputs
@@ -74,24 +86,17 @@ jobs:
         id: cache
         with:
           path: ${{ runner.temp }}/player
-          key: windows-host-vs2022-v1-${{ hashFiles('rebuild/windows-host.cmd', 'rebuild/runtime.patch', 'rebuild/hybrid-inputs.sh', 'rebuild/media*') }}
+          key: windows-host-vs2022-v1-${{ hashFiles('rebuild/windows-host.cmd', 'rebuild/windows-build-input.py', 'rebuild/runtime.patch', 'rebuild/hybrid-inputs.sh', 'rebuild/media*') }}
       - if: steps.cache.outputs.cache-hit != 'true'
         uses: actions/download-artifact@v4
         with:
-          name: source-inputs
+          name: msbuild-input
           path: ${{ runner.temp }}/inputs
       - if: steps.cache.outputs.cache-hit != 'true'
-        name: Extract the patched source and restore the verified matching FFmpeg libraries
-        shell: pwsh
-        run: |
-          Set-Location $env:RUNNER_TEMP
-          tar xf inputs/runtime-source.tar.xz --exclude 'runtime-source/ffmpeg'
-          if ($LASTEXITCODE) { throw "source extraction: $LASTEXITCODE" }
-          tar xf inputs/runtime-source.tar.xz runtime-source/ffmpeg/configure runtime-source/ffmpeg/Windows/x86_64
-          if ($LASTEXITCODE) { throw "FFmpeg headers: $LASTEXITCODE" }
-          tar xf inputs/runtime-assets.tar.gz -C runtime-source
-          if ($LASTEXITCODE) { throw "assets: $LASTEXITCODE" }
-          python "$env:GITHUB_WORKSPACE/rebuild/media.py" runtime-source windows
+        name: Extract native MSBuild inputs
+        timeout-minutes: 6
+        shell: cmd
+        run: 7z x -y -bso0 "%RUNNER_TEMP%\inputs\msbuild.zip" "-o%RUNNER_TEMP%\runtime-source"
       - if: steps.cache.outputs.cache-hit != 'true'
         name: Build patched Win64 host with the native Visual Studio solution
         shell: cmd
@@ -111,3 +116,101 @@ jobs:
           path: ${{ runner.temp }}/player/PPSSPPWindows64.exe
           if-no-files-found: error
           retention-days: 3
+
+  windows-tools:
+    needs: inputs
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          architecture: x64
+      - uses: actions/download-artifact@v4
+        with:
+          name: source-inputs
+          path: ${{ runner.temp }}/inputs
+      - name: Build the native x64 C compiler and campaign launcher
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VS=%%i"
+          call "%VS%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          cd /d "%RUNNER_TEMP%"
+          mkdir tinycc
+          tar xf inputs/tinycc-0.9.27.tar.gz -C tinycc --strip-components=1 || exit /b 1
+          cd tinycc\win32
+          call build-tcc.bat -c cl -t 64 -i "%RUNNER_TEMP%\tcc" || exit /b 1
+          copy ..\COPYING "%RUNNER_TEMP%\tcc\COPYING.txt" || exit /b 1
+          cd /d "%GITHUB_WORKSPACE%\launcher"
+          rc /nologo /fo "%RUNNER_TEMP%\launcher.res" launcher.rc || exit /b 1
+          cl /nologo /O2 /MT windows.c "%RUNNER_TEMP%\launcher.res" user32.lib /Fe:"%RUNNER_TEMP%\Play Bulletproof.exe" /link /SUBSYSTEM:WINDOWS /ENTRY:wmainCRTStartup || exit /b 1
+          cd /d "%GITHUB_WORKSPACE%"
+          python -B rebuild/hybrid-windows-tools.py "%RUNNER_TEMP%\windows-tools.zip" "%RUNNER_TEMP%\Play Bulletproof.exe" "%RUNNER_TEMP%\tcc"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-tools
+          path: ${{ runner.temp }}/windows-tools.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+  package:
+    needs: [inputs, linux-host, windows-host, windows-tools]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/products
+      - name: Build the emitters and assemble the hybrid kit
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y gcc-mingw-w64-x86-64 ninja-build
+          src="$RUNNER_TEMP/products"
+          if ! bash rebuild/hybrid-stage.sh "$src/source-inputs" "$src/linux-host" "$src/windows-host" "$src/windows-tools/windows-tools.zip" dist > "$RUNNER_TEMP/stage.log" 2>&1; then
+            tail -40 "$RUNNER_TEMP/stage.log" | sed 's/^/::error::/'
+            exit 1
+          fi
+          tail -10 "$RUNNER_TEMP/stage.log"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hybrid-download
+          path: dist/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
+  play-check:
+    needs: package
+    name: Extract, build and play synthetic code (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: hybrid-download
+          path: dist
+      - shell: bash
+        run: cd dist && sha256sum -c SHA256SUMS.txt
+      - if: runner.os == 'Linux'
+        name: Open the extracted kit on Linux and check both native ABIs
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y python3-tk xvfb xauth binutils libc6-dev libsdl2-2.0-0 libsdl2-ttf-2.0-0 libgl1-mesa-dri libglew2.2 libzip-dev libminiupnpc-dev libsnappy-dev libzstd1 libfontconfig1
+          if ! xvfb-run -a /usr/bin/python3 -B tests/smoke_hybrid_kit.py dist/Bulletproof-Hybrid-PC-x64.zip > "$RUNNER_TEMP/check.log" 2>&1; then
+            tail -50 "$RUNNER_TEMP/check.log" | sed 's/^/::error::/'
+            exit 1
+          fi
+          tail -26 "$RUNNER_TEMP/check.log"
+      - if: runner.os == 'Windows'
+        name: Open the extracted kit on Windows and check both native ABIs
+        shell: pwsh
+        run: |
+          python -B tests/smoke_hybrid_kit.py dist/Bulletproof-Hybrid-PC-x64.zip *> "$env:RUNNER_TEMP/check.log"
+          $rc = $LASTEXITCODE
+          if ($rc) { Get-Content "$env:RUNNER_TEMP/check.log" -Tail 50 | ForEach-Object { Write-Host "::error::$_" }; exit $rc }
+          Get-Content "$env:RUNNER_TEMP/check.log" -Tail 26

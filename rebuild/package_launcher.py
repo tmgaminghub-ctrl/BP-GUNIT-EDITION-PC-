@@ -30,7 +30,7 @@ def add(z, name, data, executable=False):
     z.writestr(info, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=7)
 
 
-def python_payload(z):
+def python_payload(put, *, diagnostics=False):
     if sys.platform != 'win32' or platform.machine().lower() != 'amd64' or sys.version_info[:2] != (3, 13) or sys.maxsize <= 2**32:
         raise ValueError('Build the Windows download with official Windows x64 CPython 3.13 with Tcl/Tk.')
     base = Path(sys.base_prefix)
@@ -40,19 +40,23 @@ def python_payload(z):
         path = base / rel
         if not path.is_file() or path.is_symlink():
             raise ValueError(f'Missing or linked CPython component: {rel}')
-        add(z, prefix + rel, path.read_bytes())
+        put(prefix + rel, path.read_bytes())
 
     for rel in ('LICENSE.txt', 'python.exe', 'pythonw.exe', 'python3.dll', 'python313.dll',
                 'vcruntime140.dll', 'DLLs/_tkinter.pyd', 'DLLs/tcl86t.dll', 'DLLs/tk86t.dll',
                 'DLLs/zlib1.dll', 'DLLs/select.pyd', 'DLLs/unicodedata.pyd'):
         include(rel)
+    if diagnostics:
+        # Hybrid kits can run the offline native-code differential with ctypes.
+        include('DLLs/_ctypes.pyd')
+        include('DLLs/libffi-8.dll')
     # In some CPython patch releases these modules are built in, in others DLLs.
     for rel in ('vcruntime140_1.dll', 'DLLs/_uuid.pyd', 'DLLs/zlib.pyd', 'DLLs/_sha2.pyd'):
         if (base/rel).is_file():
             include(rel)
     # Restrict imports to the private distribution. No user site or global install.
-    add(z, prefix + 'python313._pth', b'Lib\r\nDLLs\r\n.\r\n')
-    add(z, prefix + 'VERSION.txt', (platform.python_version() + '\n').encode())
+    put(prefix + 'python313._pth', b'Lib\r\nDLLs\r\n.\r\n')
+    put(prefix + 'VERSION.txt', (platform.python_version() + '\n').encode())
     # Copy the pure standard library, not third-party packages from the build runner.
     skip = {'site-packages', '__pycache__', 'test', 'tests', 'ensurepip', 'idlelib', 'turtledemo', 'venv'}
     for directory, dirs, files in os.walk(base/'Lib'):
@@ -77,7 +81,7 @@ def python_payload(z):
             if versions[name] != '8.6.15':
                 raise ValueError(f'Missing license for {name} {versions[name]}')
             notice = ROOT/'guide/notices'/f'{name}-8.6.15.txt'
-            add(z, prefix + f'tcl/{lib}/license.terms', notice.read_bytes())
+            put(prefix + f'tcl/{lib}/license.terms', notice.read_bytes())
         for path in sorted(folder.rglob('*')):
             if path.is_file() and 'demos' not in path.relative_to(folder).parts:
                 include(path.relative_to(base).as_posix())
@@ -101,7 +105,7 @@ def archive(root, dest, stub=None):
             add(z, 'Play on Windows.cmd', cmd.replace(b'\n', b'\r\n'))
         else:
             add(z, 'Play Bulletproof.exe', stub.read_bytes(), True)
-            python_payload(z)
+            python_payload(lambda name, data: add(z, name, data))
     with zipfile.ZipFile(dest) as z:
         if z.testzip() is not None:
             raise ValueError('Launcher archive failed CRC verification')

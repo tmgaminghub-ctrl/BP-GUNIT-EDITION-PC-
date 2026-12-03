@@ -1,0 +1,47 @@
+name: Publish tested hybrid kit
+on:
+  push:
+    tags: ['hybrid-v*']
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Require a successful full-kit branch build of exactly the tagged commit
+        id: build
+        run: |
+          run=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/hybrid-kit.yml/runs" \
+            -f event=push -f status=success -f head_sha="$GITHUB_SHA" --jq '.workflow_runs[0].id // empty')
+          test -n "$run" || { echo '::error::No successful hybrid build for the tagged SHA.'; exit 1; }
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" --jq '.jobs[] | select(.conclusion=="success") | .name' > jobs
+          for os in ubuntu-24.04 windows-2022; do grep -Fx "Extract, build and play synthetic code ($os)" jobs; done
+          echo "id=$run" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.build.outputs.id }}
+          name: hybrid-download
+          path: dist
+      - name: Publish the very ZIP that passed both boots (no rebuild or overwrite)
+        working-directory: dist
+        run: |
+          sha256sum -c SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --latest \
+            --title "Bulletproof PC — full hybrid play kit ${GITHUB_REF_NAME#hybrid-v}" \
+            Bulletproof-Hybrid-PC-x64.zip SHA256SUMS.txt --notes-file - <<'NOTES'
+          **Download `Bulletproof-Hybrid-PC-x64.zip` under Assets.** This one ZIP includes both x64 players: the campaign launcher, modified PPSSPP 1.20.4 runtime, emitters, TinyCC, headers, corresponding source and notices. Choose the named ZIP, not GitHub's automatic source archives. Extract the entire ZIP to a writable folder.
+
+          - **Windows x64:** open **Play Bulletproof.exe**. Python/Tk and the compiler are included.
+          - **Linux x86-64:** install the Ubuntu 24.04 dependencies listed in `README.md`, then run `sh './Play on Linux.sh'`.
+
+          Select your **own complete USA ULUS10128 v1.02 ISO or CISO v1 CSO**, verify it, then press **PLAY CAMPAIGN**. No game, save or precompiled game module is included. The default is hybrid play, not an emulator-free port.
+
+          The release checks booted hand-written synthetic code on both packaged players and checked native results. This was not a new campaign playthrough. `SHA256SUMS.txt` verifies the download; `tools/verify_files.py` verifies its extracted files.
+          NOTES

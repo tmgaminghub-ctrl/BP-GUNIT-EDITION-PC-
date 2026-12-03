@@ -1,6 +1,6 @@
 # Play validation • Bulletproof PC hybrid
 
-**Result:** booted from the disc into interactive 3D gameplay, moved the character, opened the game's own menus, recorded non-silent stereo, saved and loaded a checkpoint after restarting the player. These are observations from the **modified runtime with local AOT enabled**. They are not results from a stock PPSSPP baseline or from the non-playable standalone diagnostic.
+**Historical campaign playtests (not rerun for the current hybrid ZIP):** booted from the disc into interactive 3D gameplay, moved the character, opened the game's own menus, recorded non-silent stereo, saved and loaded a checkpoint after restarting the player. These are observations from the **modified runtime with local AOT enabled**. They are not results from a stock PPSSPP baseline or from the non-playable standalone diagnostic.
 
 ## What was played
 

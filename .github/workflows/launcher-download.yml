@@ -89,7 +89,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum -c SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false \
             --title "Bulletproof PC campaign launcher ${GITHUB_REF_NAME#launcher-v}" \
             Bulletproof-Launcher-Windows-x64.zip Bulletproof-Launcher-Python.zip SHA256SUMS.txt --notes-file - <<'NOTES'
           **Windows x64:** download `Bulletproof-Launcher-Windows-x64.zip`, extract the entire ZIP to a writable folder and open **Play Bulletproof.exe**. Python and Tcl/Tk are included.

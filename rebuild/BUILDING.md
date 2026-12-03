@@ -2,6 +2,16 @@
 
 These steps are for developers. **No rebuild of the host is needed to play on a supported PC.** A disc isn't needed to build the tools or the runtime. Per-game C is emitted locally from your own disc, either to build the module with `play.py` or temporarily to [compare the two selection profiles](../guide/MILESTONE-A.md#measure-your-disc-no-player-required). Nothing game-derived is packaged.
 
+## Build and publish the full hybrid kit
+
+[hybrid-kit.yml](../.github/workflows/hybrid-kit.yml) is the build recipe for `Bulletproof-Hybrid-PC-x64.zip`. It uses disposable Windows Server 2022 and Ubuntu 24.04 x86-64 runners. No retail image or save is a build input.
+
+1. `bash rebuild/hybrid-inputs.sh NEW-DIRECTORY` (Linux) checks all three source archive digests, applies the two patches without fuzz, and compares the staged bridge/headers with this checkout. The runtime source, assets, patched toolkit and original TinyCC source become shared build inputs. The PPSSPP **release asset** includes submodules; the automatic GitHub source snapshot does not.
+2. Build the two players from this source with the pinned FFmpeg libraries. Cache keys include the source preparation, patch, media hashes and platform build recipe. The Windows build uses the upstream MSBuild project, not an upstream EXE.
+3. The Windows tools job builds TinyCC with `win32/build-tcc.bat -c cl -t 64`, builds the launcher with MSVC + RC, and runs `hybrid-windows-tools.py` with x64 CPython 3.13. The Linux assembly step (`hybrid-stage.sh`) builds the two emitters from the patched toolkit (GCC / MinGW-w64) and the Linux TinyCC executable. `package.py` requires both complete toolchains, both hosts, assets, notices and corresponding source; the ZIP has an internal file manifest and an external download checksum.
+4. `python tests/smoke_hybrid_kit.py path/to/Bulletproof-Hybrid-PC-x64.zip` extracts into a fresh temporary folder. On Linux use a desktop or `xvfb-run -a /usr/bin/python3 ...`; the extractor on Windows uses a full Python, then launches the kit's private Python with only System32 on PATH. The test opens Tk, verifies the manifest, emits and compiles v2 and v3 modules locally, and checks their results against an independent oracle. Each packaged player then boots hand-written guest code in a synthetic disc directory with fixture metadata; the test requires exact installs, native callbacks and clean stop/audit counters. No commercial mission or disc verification is simulated as a playtest.
+5. To publish, place a **new** `hybrid-vX.Y.Z` tag at the SHA of a successful full-kit branch build while its `hybrid-download` artifact is retained. [hybrid-publish.yml](../.github/workflows/hybrid-publish.yml) checks the SHA and both platform jobs, verifies `SHA256SUMS.txt` and attaches those **same tested bytes** as Latest. It does not rebuild or overwrite a release. `launcher-v*` releases remain separate.
+
 ## Package just the launcher
 
 `python3 -B rebuild/package_launcher.py dist` produces the Python/Tk launcher ZIP and `SHA256SUMS.txt` without a staged kit. It uses a file allowlist; nothing is collected from `Play-Data/`, `runtime/`, a disc or a developer's build cache. This is separate from `rebuild/package.py`, which **requires** the built player and corresponding source.
@@ -19,7 +29,7 @@ For the Windows x64 download, build the GUI stub and its icon/version resource o
 
 ## Rebuild the runtime: Linux x86-64
 
-From the kit root, with the normal Debian 13 build tools and headers:
+From the kit root on Ubuntu 24.04 x86-64 (or Debian with equivalent headers):
 
 ```sh
 sudo apt install build-essential cmake ninja-build pkg-config python3 xz-utils \
@@ -36,9 +46,20 @@ strip runtime/PPSSPPSDL
 
 Default `JOBS=2` can be changed. `CONFIG_ONLY=1` stops after CMake generation. The script optionally downloads five upstream static archives, verifying each against `media-hashes.json`; it reuses matching files already present. **To use your own modified FFmpeg**: build the included `ffmpeg/` source using its `linux_x86-64.sh`/`windows_x64-build.sh` and toolchain, install its headers and five link libraries below `ffmpeg/linux/x86_64/` or `ffmpeg/Windows/x86_64/`, and set `LOCAL_FFMPEG=1` before invoking the host build script. This skips the downloads and digest substitution entirely. See `ffmpeg/PPSSPP-README.md` and the platform scripts in the source for those build steps. Replacing binaries naturally changes their package checksums.
 
-## Rebuild the runtime: Windows x64, from Linux
+## Rebuild the runtime: native Windows x64
 
-The supplied PE32+ executable was cross-built with **Clang/LLVM 19** in MSVC mode, `lld-link`, LLVM RC, CMake 3.31.6, Ninja, and legitimately obtained Microsoft CRT/Windows SDK headers and link libraries. The shipped player has no development-tool dependency. The Microsoft SDK itself is not redistributed.
+Extract `source/runtime-source.tar.xz` to a short path. Copy `runtime/assets` to the extracted `runtime-source/assets`. In an x64 Visual Studio 2022 developer prompt with the Desktop C++ workload and Windows SDK:
+
+```bat
+python rebuild\media.py C:\bp\runtime-source windows
+call rebuild\windows-host.cmd C:\bp\runtime-source
+```
+
+The output is `C:\bp\runtime-source\PPSSPPWindows64.exe`. To relink your own modified FFmpeg, install your rebuilt libraries in `ffmpeg/Windows/x86_64/lib` instead of running the media helper. The kit includes source, not the Microsoft SDK. The prepared source contains version markers so Visual Studio doesn't substitute an unrelated Git revision.
+
+## Alternative: cross-build Windows x64 from Linux
+
+The historical playtest executable was cross-built with **Clang/LLVM 19** in MSVC mode, `lld-link`, LLVM RC, CMake 3.31.6, Ninja, and legitimately obtained Microsoft CRT/Windows SDK headers and link libraries. The shipped player has no development-tool dependency. The Microsoft SDK itself is not redistributed.
 
 1. Install `clang-19`, `llvm-19`, `lld-19`, `cmake`, `ninja-build`, `python3`, and `xz-utils`. Use a Linux build workspace without spaces for the SDK/toolchain paths. Install [xwin 0.10.0](https://github.com/Jake-Shadle/xwin/releases/tag/0.10.0) or prepare equivalent licensed headers/libraries. The tested xwin packages were VC **14.44 / 17.14** x64 Desktop and Win11 SDK **10.0.26100**. In a fresh directory run xwin, review the Microsoft license, and proceed only if you accept it:
 
@@ -61,7 +82,7 @@ The supplied PE32+ executable was cross-built with **Clang/LLVM 19** in MSVC mod
 
 ## Rebuild psprecomp and the launchers
 
-The commands below assume the staged kit's full `toolkit/` tree. From a source-only checkout, use the [pinned emitter build and synthetic milestone test](../guide/MILESTONE-A.md#reproduce-without-a-disc). For `--milestone-a`, rebuild **both** emitter and live host with the current patches; the release binaries predate the v3 ABI. Build-only and the offline differential test do not require PPSSPP.
+The commands below assume the staged kit's full `toolkit/` tree. From a source-only checkout, use the [pinned emitter build and synthetic milestone test](../guide/MILESTONE-A.md#reproduce-without-a-disc). For `--milestone-a`, the emitter and live host must both have the current patches. The full hybrid release ships both. Build-only and the offline differential test do not require PPSSPP.
 
 ```sh
 cmake -S toolkit -B /tmp/bp-emitter -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -81,13 +102,13 @@ x86_64-w64-mingw32-gcc -O2 -s -municode -mwindows launcher/windows.c /tmp/launch
   -o 'Play Bulletproof.exe' -lshell32 -lole32
 ```
 
-`launcher/campaign.py` (Tk) and `launcher/campaign_store.py` (disc verification, checkpoints, backups, snapshots, single-instance lock) are plain Python and run unchanged on both platforms; `launcher/windows.c` only resolves the kit folder and starts the bundled interpreter, so paths with spaces work and no console window is needed. On Windows the Tcl/Tk files from CPython 3.13.17's `tcltk.msi` are placed in `vendor/python-win64/` (`_tkinter.pyd`, `tcl86t.dll`, `tk86t.dll`, `tcl/`, `Lib/tkinter/`); `TCL_LIBRARY`/`TK_LIBRARY` are not required with that layout. The Linux launcher is a shell script that needs `python3-tk`. Windows uses CPython's embeddable distribution with an explicit `tools` path; TinyCC builds the local DLL. On Linux, TCC emits a PIC object linked by GNU `ld` with a non-executable stack, or `cc` compiles multiple translation units. `play.py --rebuild` regenerates a module after changes. Rebuilding tools on older Linux systems may also be necessary if the original emitter's glibc requirement isn't met.
+`launcher/campaign.py` (Tk) and `launcher/campaign_store.py` (disc verification, checkpoints, backups, snapshots, single-instance lock) are plain Python and run unchanged on both platforms; `launcher/windows.c` only resolves the kit folder and starts the bundled interpreter, so paths with spaces work and no console window is needed. The Windows release includes a private Windows x64 CPython 3.13 with Tk, native dependencies, license notices and an isolated `._pth` search path. Its exact patch version is recorded in `vendor/python-win64/VERSION.txt`. Use the system's Python/Tk on Linux. Both TinyCC builds come from the included `vendor/source/tinycc-0.9.27.tar.gz`; `hybrid-stage.sh` and the Windows tools job show their build commands. Windows TCC links the local DLL. Linux TCC emits a PIC object and GNU `ld` links it with a non-executable stack (`cc` remains a fallback). `play.py --rebuild` regenerates a module after changes. Rebuilding tools on older Linux systems may also be necessary if the original emitter's glibc requirement isn't met.
 
 ## How the integration works
 
 1. `tools/disc.py` uses bounded ISO9660/CISO reads. The boot SHA, disc ID/revision and associated support-module hashes gate the title. `tools/prx.py` fixes the two segment offsets, applies 32,891 relocations and gives the emitter a fixed-address ELF at `0x08804000`.
 2. `allegrexrecomp emit` uses the corrected continuation handling and text-only discovery. `tools/leaves.py` selects typed, scalar, straight-line operations from **that emitted C**. It does not implement a second CPU translator. Complete functions must end in a return/delay slot. Additional sequences are bounded to 4–24 operations and have no branch, call, syscall, or VFPU action. Wrapper metadata includes every original word for exact matching. None of these local outputs ship here.
-3. `bridge/host.inc` and the changes in `runtime.patch` attach at module load and use the existing PPSSPP register state, RAM and cycle accounting. Whole functions use the replacement dispatcher. IR block compilation can lower word-matched spans to calls into the local module. If a span is unsuitable or changes it stays with the normal host; debugger memory/PC breakpoints disable span selection. The launcher configures IR Interpreter (`CPUCore=3`) for hybrid mode, without disabling persistent settings.
+3. `bridge/host.inc` and the changes in `runtime.patch` attach at module load and use the existing PPSSPP register state, RAM and cycle accounting. Whole functions use the replacement dispatcher. IR block compilation can lower word-matched spans to calls into the local module. If a span is unsuitable or changes it stays with the normal host; debugger memory/PC breakpoints disable span selection. The launcher configures the IR JIT (`CPUCore=3`) for hybrid mode, without disabling persistent settings.
 4. Optional audit shadows the first invocation of each reached entry, compares register results and candidate written bytes to the interpreter, and quarantines a divergent entry. Reports include distinct entries, native calls, guest instruction positions traversed, failures and actual display vblank/flip counts. Statistics are scoped to the module, not the whole machine. Auditing is a diagnostic aid, not a proof that every possible game state works.
 
 ## Verification commands

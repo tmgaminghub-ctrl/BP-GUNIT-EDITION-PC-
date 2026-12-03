@@ -9,7 +9,7 @@ ULUS10128, version 1.02, as .iso or CISO v1 .cso. It is opened read-only.
    included Python and compilers, so there is nothing else to install.
    Linux: in the extracted folder run
        sh './Play on Linux.sh'
-   and install what README.md lists (python3-tk, tcc, SDL2, OpenGL driver...).
+   and install what README.md lists (Python/Tk, binutils, libc headers, SDL2, OpenGL driver...).
 3. In the launcher: "Choose disc image...", pick your image, say yes to
    "Verify entire disc" (read-only, a few minutes the first time).
    The launcher then remembers the disc and shows "Complete disc verified".
@@ -42,7 +42,7 @@ ABOUT "THE FULL GAME"
   The launcher verifies the whole disc - every sector, file, level, movie and
   audio bank - against the original USA v1.02 image, and the player boots the
   unmodified retail story campaign. Tutorial, the first story mission, and a
-  finished-campaign (late "Endgame") checkpoint were observed running with
+  finished-campaign (late "Endgame") checkpoint were observed in earlier tests with
   zero native-code differences. A continuous start-to-credits playthrough was
   not recorded; guide/CAMPAIGN.md says exactly what was and wasn't shown, and
   how to reach a late level yourself in minutes.
