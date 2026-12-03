@@ -18,6 +18,21 @@ GAME_SAVE=re.compile(r'^ULUS10128\d{4}$',re.I)
 QUICK_SAVE=re.compile(r'^ULUS10128_1\.02_[0-4]\.ppst$',re.I)
 SAVE_FILES={'PARAM.SFO','KEVLAR.BIN','ICON0.PNG','ICON1.PMF','PIC1.PNG','SND0.AT3','PIC0.PNG'}
 
+def player_issue(kit, mode, *, windows=os.name == 'nt'):
+    """A launcher-only download can verify discs and manage saves without a player."""
+    runtime = kit/'runtime'/('PPSSPPWindows64.exe' if windows else 'PPSSPPSDL')
+    if not runtime.is_file():
+        return f'Launcher only: add {runtime.relative_to(kit)} and its assets to play. Disc verification still works. See START HERE.txt.'
+    if mode == 'hybrid':
+        emitter = kit/'bin'/('windows-x64/allegrexrecomp.exe' if windows else 'linux-x64/allegrexrecomp')
+        required = [emitter, kit/'bridge/bp_abi.h', kit/'toolkit/include/psprecomp/recomp_rt.h']
+        if windows:
+            required.append(kit/'vendor/tinycc-win64/tcc.exe')
+        if not all(path.is_file() for path in required):
+            return 'Hybrid mode needs the complete built kit. Select “Runtime only” to use the runtime without recompiled code.'
+    return ''
+
+
 def atomic(p,b):
     p=Path(p);p.parent.mkdir(parents=True,exist_ok=True);name=None
     try:

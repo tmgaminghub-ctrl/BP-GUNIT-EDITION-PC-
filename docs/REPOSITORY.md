@@ -25,7 +25,7 @@ This repository is **source-only**. It contains everything that is ours to publi
 - the Windows launcher EXE,
 - `SHA256SUMS.txt` for the shipped files.
 
-Each release attaches that ZIP plus its SHA-256. The source in this repository is what the ZIP's scripts and launcher are built from; the third-party components keep their own upstream licenses as listed in [THIRD-PARTY.md](../THIRD-PARTY.md).
+A **launcher-only release** is smaller and does not require or include the staged player, emitters, TinyCC or runtime sources. `rebuild/package_launcher.py` produces the Python/Tk ZIP and, on Windows, the self-contained x64 launcher ZIP. The `launcher-v*` workflow attaches both and `SHA256SUMS.txt` to a [release](../../releases) after clean-extraction tests. See the [packaging instructions](../rebuild/BUILDING.md#package-just-the-launcher). The source in this repository is what the ZIPs' scripts and launcher are built from; bundled software retains its own licenses.
 
 ## Never in git or in a release
 

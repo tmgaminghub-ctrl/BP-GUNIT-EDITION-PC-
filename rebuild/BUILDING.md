@@ -2,6 +2,14 @@
 
 These steps are for developers. **No rebuild of the host is needed to play on a supported PC.** A disc isn't needed to build the tools or the runtime. Per-game C is emitted locally from your own disc, either to build the module with `play.py` or temporarily to [compare the two selection profiles](../guide/MILESTONE-A.md#measure-your-disc-no-player-required). Nothing game-derived is packaged.
 
+## Package just the launcher
+
+`python3 -B rebuild/package_launcher.py dist` produces the Python/Tk launcher ZIP and `SHA256SUMS.txt` without a staged kit. It uses a file allowlist; nothing is collected from `Play-Data/`, `runtime/`, a disc or a developer's build cache. This is separate from `rebuild/package.py`, which **requires** the built player and corresponding source.
+
+For the Windows x64 download, build the GUI stub and its icon/version resource on Windows and pass `--windows-stub 'path/to/Play Bulletproof.exe'` using a clean Windows x64 CPython 3.13 install with Tk. The release workflow includes the private interpreter and its notices in that ZIP, so users don't need Python. The smaller Python ZIP uses the user's own Python 3.11+ with Tk.
+
+[The launcher download workflow](../.github/workflows/launcher-download.yml) shows the exact build commands. It opens both ZIPs from clean extractions, without a disc, before publishing. Branch builds only produce workflow artifacts. A maintainer can create a new `launcher-vX.Y.Z` tag at a reviewed commit to publish both tested ZIPs and their checksums to Releases; it never replaces assets on an existing release.
+
 ## Contents and inputs
 
 - `toolkit/`: modified `andyst-dev/psprecomp`, including the emitter. `rebuild/psprecomp.patch` is the delta from commit `caca7595251410ae7887aa209ba56397a835d0e1`.

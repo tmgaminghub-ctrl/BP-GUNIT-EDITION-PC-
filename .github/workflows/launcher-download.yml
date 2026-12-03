@@ -1,0 +1,96 @@
+name: Launcher downloads
+on:
+  push:
+    branches: ['**']
+    tags: ['launcher-v*']
+    paths:
+      - '.github/workflows/launcher-download.yml'
+      - 'launcher/**'
+      - 'play.py'
+      - 'tools/**'
+      - 'rebuild/package_launcher.py'
+      - 'rebuild/launcher-download.txt'
+      - 'tests/*launcher*.py'
+      - 'Play on Linux.sh'
+      - 'LICENSE.txt'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          architecture: x64
+      - name: Build the GUI entry point with its icon and version resource
+        shell: cmd
+        working-directory: launcher
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VS=%%i"
+          call "%VS%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          rc /nologo /fo "%RUNNER_TEMP%\launcher.res" launcher.rc || exit /b 1
+          cl /nologo /O2 /MT windows.c "%RUNNER_TEMP%\launcher.res" user32.lib /Fe:"%RUNNER_TEMP%\Play Bulletproof.exe" /link /SUBSYSTEM:WINDOWS /ENTRY:wmainCRTStartup
+      - name: Package and open both launchers from a clean extraction
+        shell: pwsh
+        run: |
+          python -B rebuild/package_launcher.py dist --windows-stub "$env:RUNNER_TEMP/Play Bulletproof.exe"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B tests/smoke_launcher_zip.py dist/Bulletproof-Launcher-Windows-x64.zip
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B tests/smoke_launcher_zip.py dist/Bulletproof-Launcher-Python.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: launcher-downloads
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  linux:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: launcher-downloads
+          path: dist
+      - run: cd dist && sha256sum -c SHA256SUMS.txt
+      - name: Open the Python launcher under a virtual display
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y python3-tk xvfb xauth
+          xvfb-run -a /usr/bin/python3 -B tests/smoke_launcher_zip.py dist/Bulletproof-Launcher-Python.zip
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/launcher-v')
+    needs: [build, linux]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: launcher-downloads
+          path: dist
+      - name: Publish tested ZIPs and SHA-256 checksums
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum -c SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Bulletproof PC campaign launcher ${GITHUB_REF_NAME#launcher-v}" \
+            Bulletproof-Launcher-Windows-x64.zip Bulletproof-Launcher-Python.zip SHA256SUMS.txt --notes-file - <<'NOTES'
+          **Windows x64:** download `Bulletproof-Launcher-Windows-x64.zip`, extract the entire ZIP to a writable folder and open **Play Bulletproof.exe**. Python and Tcl/Tk are included.
+
+          **Linux x64 (or Windows with Python):** download `Bulletproof-Launcher-Python.zip`. With Python 3.11+ and Tk installed, run `sh './Play on Linux.sh'` or open `Play on Windows.cmd` from the extracted folder.
+
+          These are **launcher-only** downloads, not the full hybrid play kit. Disc verification and save management work without a player. Gameplay needs your own unmodified ULUS10128 v1.02 disc and a separately supplied runtime; hybrid play also needs the modified host and build tools. See `START HERE.txt` inside the ZIP. No game, saves or generated native modules are included.
+
+          `SHA256SUMS.txt` contains the digest of each ZIP. Choose a named launcher ZIP under **Assets**, not the automatic “Source code” archives.
+          NOTES

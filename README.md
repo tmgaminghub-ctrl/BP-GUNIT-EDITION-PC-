@@ -4,9 +4,18 @@ An offline, unofficial x86-64 **campaign launcher and player** for **50 Cent: Bu
 
 This is a **hybrid static recompilation**: the kit compiles part of the game engine from *your* disc on *your* PC, and a modified PPSSPP 1.20.4 runtime supplies the rest (remaining instructions, threads, graphics, sound, input, files, saves). It is not an emulator-free conversion of the whole game, and it is not a shortcut to a stock emulator launch. **No game data, save file or pre-compiled game module is included** — the disc image and every save are yours.
 
+## Download the launcher
+
+Open [Releases](../../releases) and choose a named ZIP under **Assets**, not “Source code”:
+
+- **Windows x64 — `Bulletproof-Launcher-Windows-x64.zip`:** extract everything and double-click **Play Bulletproof.exe**. Python and Tcl/Tk are included.
+- **Linux x64 or Windows with Python — `Bulletproof-Launcher-Python.zip`:** install Python 3.11+ with Tk, extract everything, then run `sh './Play on Linux.sh'` or open `Play on Windows.cmd`.
+
+These downloads can verify your disc and manage local saves. They **do not include the game, PPSSPP or the hybrid build tools**. For playback, see `START HERE.txt` inside the download. `SHA256SUMS.txt` on the release page lists both archive hashes. The full-kit requirements below apply to a separately staged player, not the launcher-only ZIPs.
+
 ## This repository
 
-This is the **source repository**. It holds the launcher, the host-side recompilation glue, the disc reader, the rebuild scripts, the guides and the tests. Game data, saves, generated native modules and the prebuilt player are not in git — the distributable kit is attached to [Releases](../../releases) and built with `rebuild/package.py`. See [docs/REPOSITORY.md](docs/REPOSITORY.md) for the exact layout and boundaries.
+This is the **source repository**. It holds the launcher, the host-side recompilation glue, the disc reader, the rebuild scripts, the guides and the tests. Game data, saves, generated native modules and the prebuilt player are not in git. `rebuild/package_launcher.py` packages the launcher; `rebuild/package.py` packages a **complete staged play kit**. See [docs/REPOSITORY.md](docs/REPOSITORY.md) for the layout and boundaries.
 
 ![Campaign launcher](docs/screenshots/launcher.png)
 

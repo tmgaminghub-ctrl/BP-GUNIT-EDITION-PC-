@@ -124,7 +124,7 @@ class App:
         self.mode=tk.StringVar(value='compat' if self.cfg['mode']=='compat' else 'hybrid')
         mrow=tk.Frame(p,bg=CARD);mrow.pack(fill='x',padx=14)
         for val,text in (('hybrid','Hybrid: local recompiled code + runtime (recommended)'),('compat','Runtime only, no local code (comparison)')):
-            tk.Radiobutton(mrow,text=text,variable=self.mode,value=val,command=self.save_opts,bg=CARD,fg=INK,selectcolor='#3a3e31',activebackground=CARD,activeforeground=INK,font=self.F(9),highlightthickness=0).pack(anchor='w')
+            tk.Radiobutton(mrow,text=text,variable=self.mode,value=val,command=self.mode_changed,bg=CARD,fg=INK,selectcolor='#3a3e31',activebackground=CARD,activeforeground=INK,font=self.F(9),highlightthickness=0).pack(anchor='w')
         self.backup=tk.BooleanVar(value=bool(self.cfg['auto_backup']))
         tk.Checkbutton(p,text='Back up game saves automatically on launch',variable=self.backup,command=self.save_opts,bg=CARD,fg=INK,selectcolor='#3a3e31',activebackground=CARD,activeforeground=INK,font=self.F(9),highlightthickness=0).pack(anchor='w',padx=14)
         self.play_status=tk.Label(p,text='',font=self.F(9),bg=CARD,fg=DIM,anchor='w',justify='left',wraplength=420)
@@ -145,7 +145,8 @@ class App:
         self.states=tk.Listbox(adv,height=3,exportselection=False,bg='#15170f',fg=INK,selectbackground='#4a4b34',selectforeground=INK,relief='flat',font=self.F(9),highlightthickness=1,highlightbackground=LINE,activestyle='none')
         self.states.pack(fill='x',padx=14,pady=6)
         arow=tk.Frame(adv,bg=CARD);arow.pack(fill='x',padx=14,pady=(0,12))
-        tk.Button(arow,text='Play selected snapshot',command=self.play_snapshot,bg='#2a2d24',fg=INK,relief='flat',font=self.F(9),padx=10,pady=5,cursor='hand2').pack(side='left')
+        self.b_snapshot=tk.Button(arow,text='Play selected snapshot',command=self.play_snapshot,bg='#2a2d24',fg=INK,relief='flat',font=self.F(9),padx=10,pady=5,cursor='hand2')
+        self.b_snapshot.pack(side='left')
         tk.Label(arow,text='Runtime captures, not game saves. Use Load Game to continue the story.',font=self.F(8),bg=CARD,fg=DIM).pack(side='left',padx=10)
 
         foot=tk.Frame(self.root,bg=BG);foot.pack(fill='x',padx=18,pady=10)
@@ -161,6 +162,18 @@ class App:
     def save_opts(self):
         self.cfg['mode']=self.mode.get();self.cfg['auto_backup']=bool(self.backup.get());self.cfg['display']=self.display_value()
         cs.save_config(DATA,self.cfg)
+
+    def mode_changed(self):
+        self.save_opts()
+        self.play_status.config(text='')
+        self.refresh_player()
+
+    def refresh_player(self):
+        issue=cs.player_issue(ROOT,self.mode.get())
+        ready=not issue and not self.busy and self.disc_path() is not None
+        self.b_play.config(state='normal' if ready else 'disabled')
+        self.b_snapshot.config(state='normal' if ready and self.snaps else 'disabled')
+        if issue:self.play_status.config(text=issue)
 
     def display_value(self):
         d={'mode':self.dmode.get(),'render':'auto','vsync':bool(self.dvsync.get())}
@@ -211,7 +224,7 @@ class App:
         self.states.delete(0,'end');self.snaps=cs.snapshots(DATA)
         for s in self.snaps:self.states.insert('end',f'{s.name}    {when(s.stat().st_mtime_ns)}')
         if not self.snaps:self.states.insert('end','No snapshots. Save them from the player: Esc > Save state.')
-        self.b_play.config(state='normal' if p else 'disabled')
+        self.refresh_player()
         self.refresh_display()
 
     # --- disc ----------------------------------------------------------
@@ -249,6 +262,8 @@ class App:
     def launch(self,extra=()):
         p=self.disc_path()
         if not p or self.busy:return
+        if cs.player_issue(ROOT,self.mode.get()):
+            self.refresh_player();return
         self.save_opts()
         cmd=[sys.executable,'-B',str(ROOT/'play.py'),str(p),'--data',str(DATA),*extra]
         if self.cfg['mode']=='compat':cmd.append('--compat')

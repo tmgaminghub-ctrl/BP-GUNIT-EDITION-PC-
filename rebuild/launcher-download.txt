@@ -1,0 +1,43 @@
+BULLETPROOF PC  |  CAMPAIGN LAUNCHER
+===================================
+This download is the launcher, not the game or the full hybrid player kit.
+It can verify your own USA ULUS10128 v1.02 ISO/CISO v1 and manage the saves
+in its Play-Data folder. It never downloads a game, a runtime or a save.
+
+1. Extract the entire ZIP to a writable folder. Do not run it inside the ZIP.
+2. Windows x64 ZIP: open "Play Bulletproof.exe". A private Python and Tcl/Tk
+   are included; no system Python or installer is required.
+   Smaller Python ZIP: use Python 3.11+ with Tk. Windows: open "Play on
+   Windows.cmd". Linux x64: run sh './Play on Linux.sh' in the extracted folder.
+3. Choose your disc and use "Verify entire disc". Verification works without
+   a player. Cancel the file picker if you just want to open the launcher.
+
+PLAYING (separate components)
+  Play stays disabled until a compatible runtime and disc are present. For
+  "Runtime only, no local code", place a PRIVATE copy of the PPSSPP 1.20.4
+  runtime and its assets/ folder under runtime/ in this launcher folder.
+  Expected executable: runtime/PPSSPPWindows64.exe or runtime/PPSSPPSDL.
+  Keep its supporting files together. On Linux install its shared-library
+  dependencies. Then restart the launcher and select "Runtime only".
+  Do not point runtime/ at a shared installation: settings are kit-private.
+
+  Hybrid mode needs the project's modified runtime, allegrexrecomp, headers
+  and a C compiler from a complete built play kit; stock PPSSPP alone isn't
+  a hybrid player. To use your built kit, put a copy of its runtime/, bin/,
+  toolkit/ and bridge/ folders beside play.py here (Windows also needs its
+  vendor/tinycc-win64/ folder). No kit build or game data is in this ZIP.
+  Build instructions: https://github.com/tmgaminghub-ctrl/BP-GUNIT-EDITION-PC-/blob/main/rebuild/BUILDING.md
+
+  Player data and backups stay under Play-Data/ next to the launcher. Do not
+  overwrite or delete an existing Play-Data/ when updating. Your ISO/CSO is
+  opened read-only. No administrator rights or system-wide settings needed.
+
+INTEGRITY AND LICENSES
+  SHA256SUMS.txt on the release page lists the SHA-256 of each download.
+  Windows: Get-FileHash -Algorithm SHA256 .\Bulletproof-Launcher-Windows-x64.zip
+  Linux:   sha256sum Bulletproof-Launcher-Python.zip
+  Compare the digest for the exact ZIP you downloaded before extracting it.
+  Project scripts, artwork and launcher stub: LICENSE.txt. In the Windows ZIP
+  the interpreter's notices are in vendor/python-win64/LICENSE.txt; the Tcl
+  and Tk licenses are in vendor/python-win64/tcl/{tcl8.6,tk8.6}/license.terms.
+  This unofficial tool is not affiliated with the game's owners or PPSSPP.
