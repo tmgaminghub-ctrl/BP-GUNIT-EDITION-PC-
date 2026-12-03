@@ -13,6 +13,7 @@ on:
       - 'tests/*launcher*.py'
       - 'Play on Linux.sh'
       - 'LICENSE.txt'
+      - 'guide/notices/t[ck]*.txt'
   workflow_dispatch:
 
 permissions:

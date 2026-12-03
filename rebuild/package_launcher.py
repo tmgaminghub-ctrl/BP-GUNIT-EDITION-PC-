@@ -60,13 +60,26 @@ def python_payload(z):
         for name in sorted(files):
             if name.endswith('.py') and name not in ('sitecustomize.py', 'usercustomize.py'):
                 include((Path(directory)/name).relative_to(base).as_posix())
+    # Some CPython installs put these notices in the installer, not the script
+    # library directories. Supply the exact CPython binary-deps release notices
+    # only if they match the bundled interpreter's actual Tcl/Tk patch levels.
+    import tkinter
+    win = tkinter.Tk()
+    try:
+        versions = {name: win.tk.getvar(name + '_patchLevel') for name in ('tcl', 'tk')}
+    finally:
+        win.destroy()
     # tcl8/ holds shared packages (notably msgcat) used by Tk's native dialogs.
     for lib in ('tcl8', 'tcl8.6', 'tk8.6'):
         folder = base/'tcl'/lib
         if lib != 'tcl8' and not (folder/'license.terms').is_file():
-            raise ValueError(f'Missing {lib} license')
+            name = lib.split('8', 1)[0]
+            if versions[name] != '8.6.15':
+                raise ValueError(f'Missing license for {name} {versions[name]}')
+            notice = ROOT/'guide/notices'/f'{name}-8.6.15.txt'
+            add(z, prefix + f'tcl/{lib}/license.terms', notice.read_bytes())
         for path in sorted(folder.rglob('*')):
-            if path.is_file():
+            if path.is_file() and 'demos' not in path.relative_to(folder).parts:
                 include(path.relative_to(base).as_posix())
 
 
