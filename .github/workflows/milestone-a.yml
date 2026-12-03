@@ -1,0 +1,40 @@
+name: Milestone A native differential
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  synthetic:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the pinned emitter (no disc or player)
+        run: |
+          src="$RUNNER_TEMP/emitter"
+          git init -q "$src"
+          git -C "$src" fetch -q --depth=1 https://github.com/andyst-dev/psprecomp caca7595251410ae7887aa209ba56397a835d0e1
+          git -C "$src" checkout -q --detach FETCH_HEAD
+          patch -F0 -d "$src" -p1 < rebuild/psprecomp.patch
+          cmake -S "$src" -B "$RUNNER_TEMP/build" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/build" --parallel 2
+          ctest --test-dir "$RUNNER_TEMP/build" --output-on-failure
+      - name: Fetch PPSSPP 1.20.4 reference handlers (no player build or submodules)
+        run: |
+          src="$RUNNER_TEMP/ppsspp"
+          git init -q "$src"
+          git -C "$src" fetch -q --depth=1 https://github.com/hrydgard/ppsspp fa50bb1976065c4f8b1b47af227d367fe9771555
+          git -C "$src" checkout -q --detach FETCH_HEAD
+      - name: Run the emitter-to-native test, bridge audit and regression suites
+        run: |
+          export BP_TEST_EMITTER="$RUNNER_TEMP/build/tools/allegrexrecomp/allegrexrecomp"
+          export BP_TEST_PPSSPP="$RUNNER_TEMP/ppsspp"
+          python3 -B -m unittest discover -s tests -v
+          python3 -B scripts/check_source_only.py
+          python3 -B scripts/check_docs.py
+      - name: Check that the packaged host patch matches the tested bridge
+        run: |
+          src="$RUNNER_TEMP/ppsspp"
+          patch -F0 -d "$src" -p1 < rebuild/runtime.patch
+          cmp bridge/host.inc "$src/Core/HLE/bp_local_host.inc"
+          cmp bridge/bp_abi.h "$src/Core/HLE/bp_abi.h"
+          c++ -std=c++17 -fsyntax-only -I"$src" -I"$src/ext" "$src/Core/HLE/ReplaceTables.cpp"

@@ -46,6 +46,11 @@ extern "C" {
  * psp_cpu.v[]. Returns the number of lanes. */
 int psp_vfpu_regs(uint32_t vreg, int size, int out[4]);
 
+/* Copy one encoded scalar data register, bit-for-bit. These moves do not
+ * apply or consume prefixes and never access VFPU control registers. */
+uint32_t psp_mfv(uint32_t lane);
+void psp_mtv(uint32_t lane, uint32_t bits);
+
 /* Load/store. Quad forms are 16-byte aligned on hardware; the address is
  * masked rather than faulting, which is what the hardware does. */
 void psp_lv_s(uint32_t vt, uint32_t addr);

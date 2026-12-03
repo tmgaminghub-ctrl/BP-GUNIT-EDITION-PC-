@@ -97,6 +97,8 @@ Saves are ordinary PSP saves in `Play-Data/config/ppsspp/PSP/SAVEDATA/ULUS101280
 
 The kit compiles the engine's code on your PC; the PSP runtime is still there for the remaining instructions and for graphics, audio, input, files and saves. **Hybrid, not standalone.** [guide/UPSTREAM.md](guide/UPSTREAM.md) lists precisely what an emulator-free build of this title would need (full-code emission including VFPU and the six support modules, a Geometry Engine renderer, kernel services, codecs, timing) and where the early standalone attempt actually stopped. `--compat` and the session counters let you see the difference instead of taking it on faith.
 
+**Development milestone A:** the [progress report](guide/MILESTONE-A.md) shows word-merge and VFPU-move routines checked against PPSSPP's interpreter on synthetic inputs. `tools/measure_milestone_a.py` compares static selection on your verified disc without a player; `play.py --milestone-a` audits calls in a rebuilt kit. These are opt-in developer tools. There is no new title coverage or mission result yet.
+
 ## About “the full game”
 
 The launcher verifies that the **whole disc** — all 823,360 sectors, 869 files, 1,686,241,280 logical bytes — matches the USA v1.02 image, so every level, movie, audio bank and data file on the disc is present and identical to the original. The complete PS2-derived story campaign is on that disc and is what this player boots; nothing is cut, unlocked, stubbed or replaced. See [guide/CAMPAIGN.md](guide/CAMPAIGN.md) for exactly which parts have been observed running, and for an honest account of what has not been shown.

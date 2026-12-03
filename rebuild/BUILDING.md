@@ -1,12 +1,12 @@
 # Rebuilding the PC play kit
 
-These steps are for developers. **No rebuild of the host is needed to play on a supported PC.** A disc isn't needed to build the tools or the runtime. Actual per-game C code is produced only by `play.py` from your own disc.
+These steps are for developers. **No rebuild of the host is needed to play on a supported PC.** A disc isn't needed to build the tools or the runtime. Per-game C is emitted locally from your own disc, either to build the module with `play.py` or temporarily to [compare the two selection profiles](../guide/MILESTONE-A.md#measure-your-disc-no-player-required). Nothing game-derived is packaged.
 
 ## Contents and inputs
 
 - `toolkit/`: modified `andyst-dev/psprecomp`, including the emitter. `rebuild/psprecomp.patch` is the delta from commit `caca7595251410ae7887aa209ba56397a835d0e1`.
 - `source/runtime-source.tar.xz`: the corresponding modified PPSSPP **1.20.4** source, including the FFmpeg source and third-party source trees used by these builds. The runtime resources are provided once, in `runtime/assets/`; the scripts copy these back into the extracted source. Unrelated platform artifacts, large prebuilt libraries, tests not used for this target and duplicate runtime resources are not required to relink the host.
-- `rebuild/runtime.patch`: independently applicable delta against the official **release source tarball** (not a rolling branch). It includes the AOT hook, module-attach and IR changes, the cross-compilation guard, cross version header and Discord build fix. The extracted source archive **already includes these changes**. From a clean upstream release use `patch -p1 < /path/to/rebuild/runtime.patch` instead. This patch was reapplied to the pristine files and compared byte-for-byte to the build inputs. `bridge/patch_runtime.py` is a narrower helper for the AOT hooks alone; it is not a substitute for the cross-build changes.
+- `rebuild/runtime.patch`: independently applicable delta against the official **release source tarball** (not a rolling branch). It includes the AOT hook, module-attach and IR changes, the cross-compilation guard, cross version header and Discord build fix. Release source archives **already include the patches used for that release**. To update an older hybrid source archive for milestone A, run `python3 bridge/patch_runtime.py /path/to/runtime-source` before rebuilding. From a clean upstream release use `patch -p1 < /path/to/rebuild/runtime.patch` instead. The narrower helper refreshes the AOT hooks and bridge files only; it is not a substitute for the cross-build changes.
 - The FFmpeg fork is pinned to `1e3b4965632f60b1d85360261d1b9dd45444bc71`. The host must use the matching codec stack. A build using the Debian system libavformat was observed to stall during the opening movies; do not use `USE_SYSTEM_FFMPEG=ON` for this release.
 
 ## Rebuild the runtime: Linux x86-64
@@ -52,6 +52,8 @@ The supplied PE32+ executable was cross-built with **Clang/LLVM 19** in MSVC mod
    The script sets the case overlay, resource code page, Version.lib alias, system link libraries, static MSVC runtime and the upstream FFmpeg directory. It does not require running `.cmd` files on Linux. `JOBS`, `CONFIG_ONLY` and `LOCAL_FFMPEG` have the same meaning as above. A native Visual Studio build is an alternative development route, but was not the build used in the playtest.
 
 ## Rebuild psprecomp and the launchers
+
+The commands below assume the staged kit's full `toolkit/` tree. From a source-only checkout, use the [pinned emitter build and synthetic milestone test](../guide/MILESTONE-A.md#reproduce-without-a-disc). For `--milestone-a`, rebuild **both** emitter and live host with the current patches; the release binaries predate the v3 ABI. Build-only and the offline differential test do not require PPSSPP.
 
 ```sh
 cmake -S toolkit -B /tmp/bp-emitter -G Ninja -DCMAKE_BUILD_TYPE=Release

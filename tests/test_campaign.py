@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Synthetic checks for the campaign launcher's storage layer; no game data."""
-import json,struct,sys,tempfile,unittest,zipfile
+import json,os,struct,sys,tempfile,unittest,zipfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'launcher'))
@@ -35,6 +35,9 @@ class TestCampaignStore(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             data=Path(d);root=cs.savedir(data);root.mkdir(parents=True)
             make_save(root,'ULUS101280000','Industrial District');make_save(root,'ULUS101280001','Endgame')
+            # Rapid fixture writes can share an mtime. Specify the ordering being tested.
+            for slot,stamp in [('0000',1600000000),('0001',1600000010)]:
+                os.utime(root/('ULUS10128'+slot)/'KEVLAR.BIN',(stamp,stamp))
             make_save(root,'OTHER00000','Ignored');(root/'ULUS101280002').mkdir();(root/'ULUS101280002'/'KEVLAR.BIN').write_bytes(b'')
             rows=cs.checkpoints(data);self.assertEqual([r[2] for r in rows],['Endgame','Industrial District']);self.assertTrue(all(r[1].name.startswith('ULUS10128') for r in rows))
 
