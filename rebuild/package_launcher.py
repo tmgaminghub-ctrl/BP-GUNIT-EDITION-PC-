@@ -60,9 +60,10 @@ def python_payload(z):
         for name in sorted(files):
             if name.endswith('.py') and name not in ('sitecustomize.py', 'usercustomize.py'):
                 include((Path(directory)/name).relative_to(base).as_posix())
-    for lib in ('tcl8.6', 'tk8.6'):
+    # tcl8/ holds shared packages (notably msgcat) used by Tk's native dialogs.
+    for lib in ('tcl8', 'tcl8.6', 'tk8.6'):
         folder = base/'tcl'/lib
-        if not (folder/'license.terms').is_file():
+        if lib != 'tcl8' and not (folder/'license.terms').is_file():
             raise ValueError(f'Missing {lib} license')
         for path in sorted(folder.rglob('*')):
             if path.is_file():

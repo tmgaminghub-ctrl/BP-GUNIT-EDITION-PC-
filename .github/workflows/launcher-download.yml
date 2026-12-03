@@ -38,11 +38,16 @@ jobs:
       - name: Package and open both launchers from a clean extraction
         shell: pwsh
         run: |
-          python -B rebuild/package_launcher.py dist --windows-stub "$env:RUNNER_TEMP/Play Bulletproof.exe"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python -B tests/smoke_launcher_zip.py dist/Bulletproof-Launcher-Windows-x64.zip
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python -B tests/smoke_launcher_zip.py dist/Bulletproof-Launcher-Python.zip
+          function Run-CheckedPython {
+            & python -B @args 2>&1 | ForEach-Object {
+              Write-Host $_
+              if ("$_" -match '^[\w.]+(?:Error|Exception):') { Write-Host "::error::$_" }
+            }
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          Run-CheckedPython rebuild/package_launcher.py dist --windows-stub "$env:RUNNER_TEMP/Play Bulletproof.exe"
+          Run-CheckedPython tests/smoke_launcher_zip.py dist/Bulletproof-Launcher-Windows-x64.zip
+          Run-CheckedPython tests/smoke_launcher_zip.py dist/Bulletproof-Launcher-Python.zip
       - uses: actions/upload-artifact@v4
         with:
           name: launcher-downloads
